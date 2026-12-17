@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -134,7 +135,8 @@ fun HKPlayerNavHost(repository: MediaRepository, playbackStore: PlaybackStore) {
     fun openPlayer(video: VideoItem, startMs: Long) {
         val route = "player?uri=${Uri.encode(video.uri.toString())}" +
             "&title=${Uri.encode(video.displayName)}" +
-            "&startMs=$startMs"
+            "&startMs=$startMs" +
+            "&w=${video.width}&h=${video.height}"
         navController.navigate(route)
     }
 
@@ -162,7 +164,8 @@ fun HKPlayerNavHost(repository: MediaRepository, playbackStore: PlaybackStore) {
                 onResumeVideo = { entry ->
                     val route = "player?uri=${Uri.encode(entry.uri)}" +
                         "&title=${Uri.encode(entry.title)}" +
-                        "&startMs=${entry.positionMs}"
+                        "&startMs=${entry.positionMs}" +
+                        "&w=${entry.width}&h=${entry.height}"
                     navController.navigate(route)
                 },
                 onSelectTab = ::openTab
@@ -218,7 +221,7 @@ fun HKPlayerNavHost(repository: MediaRepository, playbackStore: PlaybackStore) {
         }
 
         composable(
-            route = "player?uri={uri}&title={title}&startMs={startMs}",
+            route = "player?uri={uri}&title={title}&startMs={startMs}&w={w}&h={h}",
             arguments = listOf(
                 navArgument("uri") {
                     type = NavType.StringType
@@ -231,22 +234,35 @@ fun HKPlayerNavHost(repository: MediaRepository, playbackStore: PlaybackStore) {
                 navArgument("startMs") {
                     type = NavType.LongType
                     defaultValue = 0L
+                },
+                navArgument("w") {
+                    type = NavType.IntType
+                    defaultValue = 0
+                },
+                navArgument("h") {
+                    type = NavType.IntType
+                    defaultValue = 0
                 }
             ),
-            // Player: plain fade into the black canvas.
+            // Player: plain fade into the black canvas; exits instantly so the
+            // rotation back to portrait never captures the video frame.
             enterTransition = { fadeIn(tween(220)) },
-            exitTransition = { fadeOut(tween(180)) },
+            exitTransition = { ExitTransition.None },
             popEnterTransition = { fadeIn(tween(220)) },
-            popExitTransition = { fadeOut(tween(180)) }
+            popExitTransition = { ExitTransition.None }
         ) { backStackEntry ->
             val uriString = backStackEntry.arguments?.getString("uri").orEmpty()
             val title = backStackEntry.arguments?.getString("title").orEmpty()
             val startMs = backStackEntry.arguments?.getLong("startMs") ?: 0L
+            val initialWidth = backStackEntry.arguments?.getInt("w") ?: 0
+            val initialHeight = backStackEntry.arguments?.getInt("h") ?: 0
             if (uriString.isNotEmpty()) {
                 VideoPlayerScreen(
                     videoUri = Uri.parse(uriString),
                     title = title.ifBlank { "Video" },
                     startMs = startMs,
+                    initialVideoWidth = initialWidth,
+                    initialVideoHeight = initialHeight,
                     playbackStore = playbackStore,
                     onBack = { navController.popBackStack() }
                 )

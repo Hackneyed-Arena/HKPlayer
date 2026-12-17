@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.util.Rational
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
@@ -103,6 +104,8 @@ fun VideoPlayerScreen(
     videoUri: Uri,
     title: String,
     startMs: Long,
+    initialVideoWidth: Int = 0,
+    initialVideoHeight: Int = 0,
     playbackStore: PlaybackStore,
     onBack: () -> Unit
 ) {
@@ -124,13 +127,42 @@ fun VideoPlayerScreen(
     var showTrackDialog by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
+    var exiting by remember { mutableStateOf(false) }
 
-    // Portrait videos open in portrait, landscape videos in landscape.
-    LaunchedEffect(state.videoWidth, state.videoHeight) {
-        if (!autoOriented && state.videoWidth > 0 && state.videoHeight > 0) {
+    /**
+     * Rotates back to the system orientation shortly after the pop, once the
+     * folder screen is on screen. Rotating while the bright player is still
+     * visible makes the system rotation animation flash.
+     */
+    fun exitPlayer() {
+        if (!exiting) {
+            exiting = true
+            val act = activity
+            val landscape =
+                act?.resources?.configuration?.orientation == Configuration.ORIENTATION_LANDSCAPE
+            if (!landscape) {
+                act?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
+            } else {
+                // Let the folder screen draw first; rotating while the
+                // player is still visible makes the rotation animation flash.
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
+                }, 80)
+            }
+        }
+        onBack()
+    }
+
+    // Portrait videos open in portrait, landscape videos in landscape. The
+    // dimensions from the library are available immediately; the player's own
+    // report is only a fallback (e.g. when resuming from history).
+    val knownWidth = if (state.videoWidth > 0) state.videoWidth else initialVideoWidth
+    val knownHeight = if (state.videoHeight > 0) state.videoHeight else initialVideoHeight
+    LaunchedEffect(knownWidth, knownHeight) {
+        if (!autoOriented && knownWidth > 0 && knownHeight > 0) {
             autoOriented = true
             activity?.requestedOrientation =
-                if (state.videoHeight > state.videoWidth) {
+                if (knownHeight > knownWidth) {
                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                 } else {
                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -158,6 +190,8 @@ fun VideoPlayerScreen(
             revealHud()
         }
     }
+
+    BackHandler { exitPlayer() }
 
     fun guarded(action: () -> Unit) {
         if (locked) showToast("Controls locked") else action()
@@ -206,7 +240,9 @@ fun VideoPlayerScreen(
                             title = latestTitle,
                             positionMs = snapshot.positionMs,
                             durationMs = snapshot.durationMs,
-                            updatedAt = System.currentTimeMillis()
+                            updatedAt = System.currentTimeMillis(),
+                            width = snapshot.videoWidth,
+                            height = snapshot.videoHeight
                         )
                     )
                 }
@@ -242,8 +278,11 @@ fun VideoPlayerScreen(
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             // Hand orientation back to the system (respects the user's
-            // rotation lock / auto-rotate setting).
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
+            // rotation lock / auto-rotate setting) unless the back flow is
+            // already scheduling it after the pop.
+            if (!exiting) {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
+            }
         }
     }
 
@@ -356,7 +395,7 @@ fun VideoPlayerScreen(
                 HkIconButton(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "Back to folder",
-                    onClick = onBack,
+                    onClick = ::exitPlayer,
                     tint = Color.White
                 )
                 Column(

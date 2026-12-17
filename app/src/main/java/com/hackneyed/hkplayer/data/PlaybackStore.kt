@@ -18,7 +18,9 @@ class PlaybackStore(context: Context) {
         val title: String,
         val positionMs: Long,
         val durationMs: Long,
-        val updatedAt: Long
+        val updatedAt: Long,
+        val width: Int = 0,
+        val height: Int = 0
     ) {
         val fraction: Float
             get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
@@ -57,6 +59,8 @@ class PlaybackStore(context: Context) {
                     .put("position", entry.positionMs)
                     .put("duration", entry.durationMs)
                     .put("updated", entry.updatedAt)
+                    .put("width", entry.width)
+                    .put("height", entry.height)
             )
         }
         prefs.edit().putString(KEY_ENTRIES, json.toString()).apply()
@@ -77,7 +81,9 @@ class PlaybackStore(context: Context) {
                             title = obj.optString("title", "Video"),
                             positionMs = obj.optLong("position"),
                             durationMs = obj.optLong("duration"),
-                            updatedAt = obj.optLong("updated")
+                            updatedAt = obj.optLong("updated"),
+                            width = obj.optInt("width"),
+                            height = obj.optInt("height")
                         )
                     )
                 }
