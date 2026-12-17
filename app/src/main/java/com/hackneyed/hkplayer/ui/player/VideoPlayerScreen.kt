@@ -224,18 +224,21 @@ fun VideoPlayerScreen(
                 ResizeMode.FILL -> Modifier.fillMaxSize()
                 ResizeMode.SIXTEEN_NINE -> Modifier.fillMaxSize()
             }
-            val interaction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .then(viewportModifier)
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null
-                    ) { toggleHud() }
-            ) {
+            Box(modifier = viewportModifier) {
                 controller.VideoSurface(Modifier.fillMaxSize())
             }
         }
+
+        // ---- Full-canvas tap layer: toggles the HUD from anywhere --------
+        val tapInteraction = remember { MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = tapInteraction,
+                    indication = null
+                ) { toggleHud() }
+        )
 
         if (state.errorMessage != null) {
             Text(
