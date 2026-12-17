@@ -225,7 +225,9 @@ fun VideoPlayerScreen(
         onDispose {
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            // Hand orientation back to the system (respects the user's
+            // rotation lock / auto-rotate setting).
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
         }
     }
 
