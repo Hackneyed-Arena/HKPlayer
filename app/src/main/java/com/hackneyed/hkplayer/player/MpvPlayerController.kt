@@ -186,6 +186,7 @@ class MpvPlayerController(
             _state.update {
                 it.copy(
                     videoCodec = videoCodec?.substringBefore(' '),
+                    videoWidth = width,
                     videoHeight = if (width > 0 && height > 0) minOf(width, height) else height,
                     audioCodec = audioCodec?.uppercase(),
                     audioSampleRate = sampleRate

@@ -118,9 +118,25 @@ fun VideoPlayerScreen(
     // recompose the whole screen on every pointer move.
     val lastInteraction = remember { mutableLongStateOf(System.currentTimeMillis()) }
     var locked by rememberSaveable { mutableStateOf(false) }
+    // Orientation follows the video once its dimensions are known, unless
+    // the user has rotated manually.
+    var autoOriented by rememberSaveable { mutableStateOf(false) }
     var showTrackDialog by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
+
+    // Portrait videos open in portrait, landscape videos in landscape.
+    LaunchedEffect(state.videoWidth, state.videoHeight) {
+        if (!autoOriented && state.videoWidth > 0 && state.videoHeight > 0) {
+            autoOriented = true
+            activity?.requestedOrientation =
+                if (state.videoHeight > state.videoWidth) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
+        }
+    }
 
     fun showToast(message: String) {
         toastMessage = message
@@ -235,8 +251,13 @@ fun VideoPlayerScreen(
 
         // ---- Video viewport (centered 16:9 landscape frame) --------------
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val videoAspect = if (state.videoWidth > 0 && state.videoHeight > 0) {
+                state.videoWidth.toFloat() / state.videoHeight
+            } else {
+                16f / 9f
+            }
             val viewportModifier = when (state.resizeMode) {
-                ResizeMode.FIT -> Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                ResizeMode.FIT -> Modifier.fillMaxWidth().aspectRatio(videoAspect)
                 ResizeMode.FILL -> Modifier.fillMaxSize()
                 ResizeMode.SIXTEEN_NINE -> Modifier.fillMaxSize()
             }
@@ -479,6 +500,7 @@ fun VideoPlayerScreen(
                 },
                 onRotate = {
                     guarded {
+                        autoOriented = true
                         activity?.let { act ->
                             val landscape =
                                 act.resources.configuration.orientation ==

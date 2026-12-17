@@ -100,6 +100,7 @@ class ExoPlayerController(
         val audio = mutableListOf<TrackOption>()
         val subtitles = mutableListOf<TrackOption>()
         var videoCodec: String? = null
+        var videoWidth = 0
         var videoHeight = 0
         var audioCodec: String? = null
         var audioSampleRate = 0
@@ -111,6 +112,7 @@ class ExoPlayerController(
             when (group.type) {
                 C.TRACK_TYPE_VIDEO -> {
                     videoCodec = videoCodec ?: format?.sampleMimeType?.let(::videoCodecName)
+                    videoWidth = videoWidth.coerceAtLeast(format?.width ?: 0)
                     videoHeight = videoHeight.coerceAtLeast(format?.height ?: 0)
                 }
 
@@ -147,6 +149,10 @@ class ExoPlayerController(
         }
 
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+        // The rendered video size is rotation-aware, prefer it when available.
+        val renderedSize = player.videoSize
+        val effectiveWidth = renderedSize.width.takeIf { it > 0 } ?: videoWidth
+        val effectiveHeight = renderedSize.height.takeIf { it > 0 } ?: videoHeight
         _state.update {
             it.copy(
                 isPlaying = player.playWhenReady && player.playbackState != Player.STATE_ENDED,
@@ -159,7 +165,8 @@ class ExoPlayerController(
                 subtitleTracks = subtitles,
                 subtitlesEnabled = subtitles.any { track -> track.selected },
                 videoCodec = videoCodec,
-                videoHeight = videoHeight,
+                videoWidth = effectiveWidth,
+                videoHeight = effectiveHeight,
                 audioCodec = audioCodec,
                 audioSampleRate = audioSampleRate
             )

@@ -27,6 +27,7 @@ data class PlayerState(
     val subtitleTracks: List<TrackOption> = emptyList(),
     val subtitlesEnabled: Boolean = false,
     val videoCodec: String? = null,
+    val videoWidth: Int = 0,
     val videoHeight: Int = 0,
     val audioCodec: String? = null,
     val audioSampleRate: Int = 0,
