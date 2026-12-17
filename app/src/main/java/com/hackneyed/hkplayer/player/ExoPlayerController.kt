@@ -16,6 +16,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
@@ -42,7 +43,13 @@ class ExoPlayerController(
     startPositionMs: Long = 0L
 ) : PlayerController {
 
-    private val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext).build().apply {
+    private val player: ExoPlayer = ExoPlayer.Builder(
+        context.applicationContext,
+        DefaultRenderersFactory(context.applicationContext)
+            // Fall back to the bundled FFmpeg software decoders (Dolby,
+            // DTS, ...) only for formats the platform cannot decode.
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+    ).build().apply {
         setMediaItem(MediaItem.fromUri(mediaUri))
         prepare()
         if (startPositionMs > 0) seekTo(startPositionMs)
