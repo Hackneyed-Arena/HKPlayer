@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +69,9 @@ import com.hackneyed.hkplayer.ui.components.HkBottomNav
 import com.hackneyed.hkplayer.ui.components.HkIconButton
 import com.hackneyed.hkplayer.ui.components.HomeTab
 import com.hackneyed.hkplayer.ui.components.LocalThumbnailLoader
+import com.hackneyed.hkplayer.ui.components.OneUiHeader
+import com.hackneyed.hkplayer.ui.components.nestedScrollConnection
+import com.hackneyed.hkplayer.ui.components.rememberCollapsibleHeaderState
 import com.hackneyed.hkplayer.ui.components.rememberDelayedLoading
 
 private enum class FolderSort(val label: String) {
@@ -120,74 +124,42 @@ fun FoldersScreen(
         }
     }
 
+    val headerState = rememberCollapsibleHeaderState()
+    val headerScroll = remember(headerState) { headerState.nestedScrollConnection() }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
+            .nestedScroll(headerScroll)
     ) {
-        // ---- Top app bar -------------------------------------------------
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (searchActive) {
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        fontSize = 16.sp,
-                        color = MaterialTheme.colorScheme.onSurface
-                    ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 4.dp, end = 8.dp),
-                    decorationBox = { inner ->
-                        if (query.isEmpty()) {
-                            Text(
-                                "Search folders",
-                                fontSize = 16.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        inner()
-                    }
-                )
+        // ---- One UI expanded header + compact action bar -----------------
+        OneUiHeader(
+            title = "Library",
+            subtitle = "${folders.size} folders • ${folders.sumOf { it.videoCount }} videos",
+            state = headerState,
+            actions = {
                 HkIconButton(
-                    icon = Icons.Rounded.Close,
-                    contentDescription = "Close search",
-                    onClick = {
-                        searchActive = false
-                        query = ""
-                        focusManager.clearFocus()
-                    }
-                )
-            } else {
-                Text(
-                    text = "Folders",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 4.dp)
-                )
-                HkIconButton(
-                    icon = Icons.Rounded.Search,
+                    icon = if (searchActive) Icons.Rounded.Close else Icons.Rounded.Search,
                     contentDescription = "Search videos & folders",
-                    onClick = { searchActive = true }
+                    onClick = {
+                        if (searchActive) {
+                            query = ""
+                            focusManager.clearFocus()
+                        }
+                        searchActive = !searchActive
+                    },
+                    size = 36.dp,
+                    iconSize = 21.dp
                 )
                 Box {
                     HkIconButton(
                         icon = Icons.Rounded.Sort,
                         contentDescription = "Sort folders",
-                        onClick = { sortMenuOpen = true }
+                        onClick = { sortMenuOpen = true },
+                        size = 36.dp,
+                        iconSize = 21.dp
                     )
                     DropdownMenu(
                         expanded = sortMenuOpen,
@@ -215,7 +187,9 @@ fun FoldersScreen(
                     HkIconButton(
                         icon = Icons.Rounded.MoreVert,
                         contentDescription = "Settings",
-                        onClick = { overflowOpen = true }
+                        onClick = { overflowOpen = true },
+                        size = 36.dp,
+                        iconSize = 21.dp
                     )
                     DropdownMenu(
                         expanded = overflowOpen,
@@ -237,6 +211,35 @@ fun FoldersScreen(
                     }
                 }
             }
+        )
+
+        if (searchActive) {
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                textStyle = TextStyle(
+                    fontSize = 16.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 8.dp),
+                decorationBox = { inner ->
+                    if (query.isEmpty()) {
+                        Text(
+                            "Search folders",
+                            fontSize = 16.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    inner()
+                }
+            )
         }
 
         // ---- Folder list -------------------------------------------------

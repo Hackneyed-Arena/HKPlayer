@@ -50,12 +50,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import com.hackneyed.hkplayer.data.MediaRepository
 import com.hackneyed.hkplayer.data.PlaybackStore
 import com.hackneyed.hkplayer.data.VideoItem
+import com.hackneyed.hkplayer.data.formatBytes
 import com.hackneyed.hkplayer.ui.components.HkIconButton
+import com.hackneyed.hkplayer.ui.components.OneUiHeader
 import com.hackneyed.hkplayer.ui.components.VideoGridCard
 import com.hackneyed.hkplayer.ui.components.VideoRow
+import com.hackneyed.hkplayer.ui.components.nestedScrollConnection
+import com.hackneyed.hkplayer.ui.components.rememberCollapsibleHeaderState
 import com.hackneyed.hkplayer.ui.components.rememberDelayedLoading
 
 @Composable
@@ -88,62 +93,55 @@ fun FolderVideosScreen(
     }
     val showLoading = rememberDelayedLoading(loading)
 
+    val headerState = rememberCollapsibleHeaderState()
+    val headerScroll = remember(headerState) { headerState.nestedScrollConnection() }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
+            .nestedScroll(headerScroll)
     ) {
-        // ---- Top app bar -------------------------------------------------
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            HkIconButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Back to Folders",
-                onClick = onBack
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 4.dp)
-            ) {
-                Text(
-                    text = folderName,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+        // ---- One UI expanded header + compact action bar -----------------
+        OneUiHeader(
+            title = folderName,
+            subtitle = "${videos.size} ${if (videos.size == 1) "video" else "videos"} • " +
+                formatBytes(videos.sumOf { it.sizeBytes }),
+            state = headerState,
+            actionBarHorizontalPadding = 8.dp,
+            leading = {
+                HkIconButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back to Folders",
+                    onClick = onBack,
+                    size = 36.dp,
+                    iconSize = 21.dp
                 )
-                Text(
-                    text = "${videos.size} ${if (videos.size == 1) "video" else "videos"}",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            actions = {
+                HkIconButton(
+                    icon = if (gridMode) Icons.Rounded.ViewList else Icons.Rounded.GridView,
+                    contentDescription = "Switch list / grid view",
+                    onClick = { gridMode = !gridMode },
+                    size = 36.dp,
+                    iconSize = 20.dp
+                )
+                HkIconButton(
+                    icon = if (searchActive) Icons.Rounded.Close else Icons.Rounded.Search,
+                    contentDescription = "Search inside folder",
+                    onClick = {
+                        if (searchActive) {
+                            query = ""
+                            focusManager.clearFocus()
+                        }
+                        searchActive = !searchActive
+                    },
+                    size = 36.dp,
+                    iconSize = 20.dp
                 )
             }
-            HkIconButton(
-                icon = if (gridMode) Icons.Rounded.ViewList else Icons.Rounded.GridView,
-                contentDescription = "Switch list / grid view",
-                onClick = { gridMode = !gridMode },
-                iconSize = 21.dp
-            )
-            HkIconButton(
-                icon = if (searchActive) Icons.Rounded.Close else Icons.Rounded.Search,
-                contentDescription = "Search inside folder",
-                onClick = {
-                    if (searchActive) {
-                        query = ""
-                        focusManager.clearFocus()
-                    }
-                    searchActive = !searchActive
-                },
-                iconSize = 21.dp
-            )
-        }
+        )
 
         if (searchActive) {
             BasicTextField(

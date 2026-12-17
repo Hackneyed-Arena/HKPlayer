@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -115,7 +114,7 @@ fun ResolutionBadge(label: String, modifier: Modifier = Modifier) {
 }
 
 enum class HomeTab(val label: String, val route: String, val icon: ImageVector) {
-    FOLDERS("Folders", "folders", Icons.Rounded.Folder),
+    FOLDERS("Library", "folders", Icons.Rounded.Folder),
     ALL_VIDEOS("All Videos", "allvideos", Icons.Rounded.Movie),
     NETWORK("Network", "network", Icons.Rounded.Wifi)
 }
@@ -128,10 +127,6 @@ fun HkBottomNav(
     modifier: Modifier = Modifier
 ) {
     Column(modifier = modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
