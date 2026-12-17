@@ -118,7 +118,6 @@ class MediaRepository(context: Context) {
             android.util.Log.w("MediaRepository", "MediaStore query rejected", e)
             // Some OEM MediaStore implementations reject a projection column.
         }
-        android.util.Log.d("MediaRepository", "MediaStore query returned ${videos.size} videos")
         return videos
     }
 }

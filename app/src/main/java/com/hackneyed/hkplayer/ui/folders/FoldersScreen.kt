@@ -28,7 +28,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -155,7 +155,7 @@ fun FoldersScreen(
                 )
                 Box {
                     HkIconButton(
-                        icon = Icons.Rounded.Sort,
+                        icon = Icons.AutoMirrored.Rounded.Sort,
                         contentDescription = "Sort folders",
                         onClick = { sortMenuOpen = true },
                         size = 36.dp,

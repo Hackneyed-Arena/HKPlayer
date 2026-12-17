@@ -18,6 +18,7 @@ data class TrackOption(
 data class PlayerState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = true,
+    val isSeekable: Boolean = true,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val speed: Float = 1f,

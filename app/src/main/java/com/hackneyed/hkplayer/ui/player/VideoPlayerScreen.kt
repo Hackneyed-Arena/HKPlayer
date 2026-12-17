@@ -63,7 +63,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -87,7 +87,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hackneyed.hkplayer.data.PlaybackStore
 import com.hackneyed.hkplayer.data.formatDuration
-import com.hackneyed.hkplayer.player.ExoPlayerController
+import com.hackneyed.hkplayer.player.FallbackPlayerController
 import com.hackneyed.hkplayer.player.PlayerController
 import com.hackneyed.hkplayer.player.PlayerState
 import com.hackneyed.hkplayer.player.ResizeMode
@@ -109,12 +109,14 @@ fun VideoPlayerScreen(
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val controller: PlayerController = remember(videoUri) {
-        ExoPlayerController(context, videoUri, startMs)
+        FallbackPlayerController(context, videoUri, startMs)
     }
     val state by controller.state.collectAsStateWithLifecycle()
 
     var hudVisible by remember { mutableStateOf(true) }
-    var interactionTick by remember { mutableIntStateOf(0) }
+    // Read only inside the auto-hide coroutine, so scrubbing does not
+    // recompose the whole screen on every pointer move.
+    val lastInteraction = remember { mutableLongStateOf(System.currentTimeMillis()) }
     var locked by rememberSaveable { mutableStateOf(false) }
     var showTrackDialog by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
@@ -126,7 +128,7 @@ fun VideoPlayerScreen(
 
     fun revealHud() {
         hudVisible = true
-        interactionTick++
+        lastInteraction.longValue = System.currentTimeMillis()
     }
 
     fun toggleHud() {
@@ -145,11 +147,23 @@ fun VideoPlayerScreen(
         if (locked) showToast("Controls locked") else action()
     }
 
-    // Auto-hide HUD after 4s while playing.
-    LaunchedEffect(hudVisible, state.isPlaying, interactionTick, locked) {
+    fun seekGuarded(deltaMs: Long) {
+        guarded {
+            controller.seekBy(deltaMs)
+            revealHud()
+        }
+    }
+
+    // Auto-hide HUD after 4s without interaction while playing.
+    LaunchedEffect(hudVisible, state.isPlaying, locked) {
         if (hudVisible && state.isPlaying && !locked) {
-            delay(4_000)
-            hudVisible = false
+            while (true) {
+                delay(250)
+                if (System.currentTimeMillis() - lastInteraction.longValue >= 4_000) {
+                    hudVisible = false
+                    break
+                }
+            }
         }
     }
 
@@ -282,7 +296,7 @@ fun VideoPlayerScreen(
                     CircleTransportButton(
                         icon = Icons.Rounded.Replay10,
                         contentDescription = "Rewind 10 seconds"
-                    ) { guarded { controller.seekBy(-10_000); revealHud() } }
+                    ) { seekGuarded(-10_000) }
 
                     PlayPauseButton(
                         isPlaying = state.isPlaying,
@@ -297,7 +311,7 @@ fun VideoPlayerScreen(
                     CircleTransportButton(
                         icon = Icons.Rounded.Forward10,
                         contentDescription = "Forward 10 seconds"
-                    ) { guarded { controller.seekBy(10_000); revealHud() } }
+                    ) { seekGuarded(10_000) }
                 }
             }
         }
@@ -419,6 +433,7 @@ fun VideoPlayerScreen(
                         if (duration > 0) controller.seekTo((fraction * duration).toLong())
                     }
                 },
+                onScrubInteraction = { revealHud() },
                 onSpeedCycle = {
                     guarded {
                         val current = SpeedValues.indexOfFirst {
@@ -567,6 +582,7 @@ private fun BottomControls(
     locked: Boolean,
     onLockToggle: () -> Unit,
     onSeek: (Float) -> Unit,
+    onScrubInteraction: () -> Unit,
     onSpeedCycle: () -> Unit,
     onPictureInPicture: () -> Unit,
     onCycleAspect: () -> Unit,
@@ -574,12 +590,32 @@ private fun BottomControls(
 ) {
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
+    // After release, keep the thumb at the requested position until the
+    // player actually gets there (exact seeks on large files take a moment).
+    var pendingSeek by remember { mutableStateOf<Float?>(null) }
     val fraction = if (state.durationMs > 0) {
         (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
     } else {
         0f
     }
-    val sliderValue = if (dragging) dragValue else fraction
+    val sliderValue = when {
+        dragging -> dragValue
+        pendingSeek != null -> pendingSeek!!
+        else -> fraction
+    }
+
+    LaunchedEffect(fraction, dragging) {
+        val pending = pendingSeek ?: return@LaunchedEffect
+        if (!dragging && kotlin.math.abs(fraction - pending) < 0.02f) {
+            pendingSeek = null
+        }
+    }
+    LaunchedEffect(pendingSeek) {
+        if (pendingSeek != null) {
+            delay(6_000)
+            pendingSeek = null
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -611,10 +647,14 @@ private fun BottomControls(
             Slider(
                 value = sliderValue,
                 onValueChange = {
+                    // Keep the HUD alive while scrubbing; it may otherwise
+                    // auto-hide mid-drag and cancel the gesture.
+                    onScrubInteraction()
                     dragging = true
                     dragValue = it
                 },
                 onValueChangeFinished = {
+                    pendingSeek = dragValue
                     onSeek(dragValue)
                     dragging = false
                 },

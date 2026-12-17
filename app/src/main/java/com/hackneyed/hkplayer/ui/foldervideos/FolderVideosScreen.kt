@@ -25,7 +25,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -121,7 +121,7 @@ fun FolderVideosScreen(
             },
             actions = {
                 HkIconButton(
-                    icon = if (gridMode) Icons.Rounded.ViewList else Icons.Rounded.GridView,
+                    icon = if (gridMode) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
                     contentDescription = "Switch list / grid view",
                     onClick = { gridMode = !gridMode },
                     size = 36.dp,

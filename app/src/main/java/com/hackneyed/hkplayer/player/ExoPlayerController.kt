@@ -151,6 +151,7 @@ class ExoPlayerController(
             it.copy(
                 isPlaying = player.playWhenReady && player.playbackState != Player.STATE_ENDED,
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
+                isSeekable = player.isCurrentMediaItemSeekable,
                 positionMs = player.currentPosition.coerceAtLeast(0L),
                 durationMs = if (duration > 0) duration else it.durationMs,
                 speed = player.playbackParameters.speed,
@@ -174,6 +175,9 @@ class ExoPlayerController(
     }
 
     override fun seekTo(positionMs: Long) {
+        // Seeking media without an index (e.g. Matroska without Cues) would
+        // reset playback to the start - leave the position untouched instead.
+        if (!player.isCurrentMediaItemSeekable) return
         player.seekTo(positionMs.coerceIn(0L, player.duration.coerceAtLeast(0L)))
         syncPosition()
     }

@@ -13,6 +13,7 @@ jellyfinMedia3 = "1.6.1+1"
 navigationCompose = "2.8.8"
 coil = "2.7.0"
 materialIconsExtended = "1.7.8"
+libmpv = "0.4.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -37,6 +38,7 @@ jellyfin-media3-ffmpeg-decoder = { group = "org.jellyfin.media3", name = "media3
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 coil-video = { group = "io.coil-kt", name = "coil-video", version.ref = "coil" }
+libmpv = { group = "dev.jdtech.mpv", name = "libmpv", version.ref = "libmpv" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
