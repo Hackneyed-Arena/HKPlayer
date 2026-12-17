@@ -1,0 +1,321 @@
+package com.hackneyed.hkplayer.player
+
+import android.content.Context
+import android.graphics.Color as AndroidColor
+import android.net.Uri
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/**
+ * Media3 ExoPlayer implementation of [PlayerController].
+ *
+ * Swapping the backend later (e.g. to LibVLC) means writing another
+ * implementation of the same interface - the Compose UI stays untouched.
+ */
+class ExoPlayerController(
+    context: Context,
+    mediaUri: Uri,
+    startPositionMs: Long = 0L
+) : PlayerController {
+
+    private val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext).build().apply {
+        setMediaItem(MediaItem.fromUri(mediaUri))
+        prepare()
+        if (startPositionMs > 0) seekTo(startPositionMs)
+        playWhenReady = true
+    }
+
+    private val _state = MutableStateFlow(PlayerState())
+    override val state = _state.asStateFlow()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private val listener = object : Player.Listener {
+        override fun onEvents(player: Player, events: Player.Events) = refresh()
+
+        override fun onPlayerError(error: PlaybackException) {
+            _state.update {
+                it.copy(
+                    isBuffering = false,
+                    errorMessage = error.localizedMessage ?: "Unable to play this video"
+                )
+            }
+        }
+    }
+
+    init {
+        player.addListener(listener)
+        scope.launch {
+            while (isActive) {
+                if (player.playWhenReady) syncPosition()
+                delay(250)
+            }
+        }
+        refresh()
+    }
+
+    private fun syncPosition() {
+        val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+        _state.update {
+            it.copy(
+                positionMs = player.currentPosition.coerceAtLeast(0L),
+                durationMs = if (duration > 0) duration else it.durationMs
+            )
+        }
+    }
+
+    private fun refresh() {
+        val groups = player.currentTracks.groups
+        val audio = mutableListOf<TrackOption>()
+        val subtitles = mutableListOf<TrackOption>()
+        var videoCodec: String? = null
+        var videoHeight = 0
+        var audioCodec: String? = null
+        var audioSampleRate = 0
+
+        groups.forEachIndexed { groupIndex, group ->
+            val format = (0 until group.length)
+                .map { group.getTrackFormat(it) }
+                .firstOrNull()
+            when (group.type) {
+                C.TRACK_TYPE_VIDEO -> {
+                    videoCodec = videoCodec ?: format?.sampleMimeType?.let(::videoCodecName)
+                    videoHeight = videoHeight.coerceAtLeast(format?.height ?: 0)
+                }
+
+                C.TRACK_TYPE_AUDIO -> {
+                    for (trackIndex in 0 until group.length) {
+                        val trackFormat = group.getTrackFormat(trackIndex)
+                        audio += TrackOption(
+                            id = "$groupIndex:$trackIndex",
+                            label = audioTrackLabel(trackFormat, audio.size + 1),
+                            selected = group.isTrackSelected(trackIndex)
+                        )
+                        if (group.isTrackSelected(trackIndex)) {
+                            audioCodec = trackFormat.sampleMimeType?.let(::audioCodecName)
+                            audioSampleRate = trackFormat.sampleRate
+                        }
+                    }
+                    if (audioCodec == null && format != null) {
+                        audioCodec = format.sampleMimeType?.let(::audioCodecName)
+                        audioSampleRate = format.sampleRate
+                    }
+                }
+
+                C.TRACK_TYPE_TEXT -> {
+                    for (trackIndex in 0 until group.length) {
+                        val trackFormat = group.getTrackFormat(trackIndex)
+                        subtitles += TrackOption(
+                            id = "$groupIndex:$trackIndex",
+                            label = subtitleTrackLabel(trackFormat, subtitles.size + 1),
+                            selected = group.isTrackSelected(trackIndex)
+                        )
+                    }
+                }
+            }
+        }
+
+        val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
+        _state.update {
+            it.copy(
+                isPlaying = player.playWhenReady && player.playbackState != Player.STATE_ENDED,
+                isBuffering = player.playbackState == Player.STATE_BUFFERING,
+                positionMs = player.currentPosition.coerceAtLeast(0L),
+                durationMs = if (duration > 0) duration else it.durationMs,
+                speed = player.playbackParameters.speed,
+                audioTracks = audio,
+                subtitleTracks = subtitles,
+                subtitlesEnabled = subtitles.any { track -> track.selected },
+                videoCodec = videoCodec,
+                videoHeight = videoHeight,
+                audioCodec = audioCodec,
+                audioSampleRate = audioSampleRate
+            )
+        }
+    }
+
+    override fun play() = player.play()
+
+    override fun pause() = player.pause()
+
+    override fun togglePlay() {
+        if (player.playWhenReady) player.pause() else player.play()
+    }
+
+    override fun seekTo(positionMs: Long) {
+        player.seekTo(positionMs.coerceIn(0L, player.duration.coerceAtLeast(0L)))
+        syncPosition()
+    }
+
+    override fun seekBy(deltaMs: Long) = seekTo(player.currentPosition + deltaMs)
+
+    override fun setSpeed(speed: Float) {
+        player.setPlaybackSpeed(speed)
+        refresh()
+    }
+
+    override fun setResizeMode(mode: ResizeMode) {
+        _state.update { it.copy(resizeMode = mode) }
+    }
+
+    override fun selectAudioTrack(id: String?) {
+        val override = resolveOverride(id) ?: return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setOverrideForType(override)
+            .build()
+        refresh()
+    }
+
+    override fun selectSubtitleTrack(id: String?) {
+        val builder = player.trackSelectionParameters.buildUpon()
+        if (id == null) {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        } else {
+            val override = resolveOverride(id) ?: return
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .setOverrideForType(override)
+        }
+        player.trackSelectionParameters = builder.build()
+        refresh()
+    }
+
+    private fun resolveOverride(id: String?): TrackSelectionOverride? {
+        if (id == null) return null
+        val parts = id.split(":")
+        if (parts.size != 2) return null
+        val group = player.currentTracks.groups.getOrNull(parts[0].toIntOrNull() ?: return null)
+            ?: return null
+        return TrackSelectionOverride(group.mediaTrackGroup, parts[1].toIntOrNull() ?: return null)
+    }
+
+    override fun release() {
+        scope.cancel()
+        player.removeListener(listener)
+        player.release()
+    }
+
+    @Composable
+    override fun VideoSurface(modifier: Modifier) {
+        val playerState by state.collectAsState()
+        AndroidView(
+            modifier = modifier,
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    player = this@ExoPlayerController.player
+                    setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                    setBackgroundColor(AndroidColor.BLACK)
+                    subtitleView?.setStyle(
+                        CaptionStyleCompat(
+                            AndroidColor.WHITE,
+                            AndroidColor.TRANSPARENT,
+                            AndroidColor.TRANSPARENT,
+                            CaptionStyleCompat.EDGE_TYPE_NONE,
+                            AndroidColor.WHITE,
+                            null
+                        )
+                    )
+                }
+            },
+            update = { view ->
+                view.resizeMode = when (playerState.resizeMode) {
+                    ResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    ResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                    ResizeMode.SIXTEEN_NINE -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
+                }
+            }
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Track labels
+// ---------------------------------------------------------------------------
+
+internal fun videoCodecName(mime: String): String = when (mime) {
+    "video/avc" -> "H.264"
+    "video/hevc" -> "H.265"
+    "video/av01" -> "AV1"
+    "video/x-vnd.on2.vp9" -> "VP9"
+    "video/x-vnd.on2.vp8" -> "VP8"
+    "video/mp4v-es" -> "MPEG-4"
+    else -> mime.substringAfter('/').uppercase()
+}
+
+internal fun audioCodecName(mime: String): String = when (mime) {
+    "audio/mp4a-latm" -> "AAC"
+    "audio/ac3" -> "AC3"
+    "audio/eac3" -> "E-AC3"
+    "audio/opus" -> "Opus"
+    "audio/vorbis" -> "Vorbis"
+    "audio/flac" -> "FLAC"
+    "audio/mpeg" -> "MP3"
+    else -> mime.substringAfter('/').uppercase()
+}
+
+private fun audioTrackLabel(format: Format, index: Int): String {
+    val language = format.label ?: format.language?.let(::languageName)
+    val codec = format.sampleMimeType?.let(::audioCodecName) ?: "Audio"
+    val channels = when (format.channelCount) {
+        1 -> "Mono"
+        2 -> "Stereo"
+        6 -> "5.1"
+        8 -> "7.1"
+        else -> null
+    }
+    val details = listOfNotNull(channels, codec).joinToString(" ")
+    return buildString {
+        append("Track $index")
+        if (!language.isNullOrBlank()) append(" - $language")
+        if (details.isNotBlank()) append(" ($details)")
+    }
+}
+
+private fun subtitleTrackLabel(format: Format, index: Int): String {
+    val language = format.label ?: format.language?.let(::languageName) ?: "Track $index"
+    val kind = format.sampleMimeType?.substringAfterLast('/')?.uppercase() ?: "SRT"
+    return "$language [$kind]"
+}
+
+private fun languageName(code: String): String = when (code.lowercase()) {
+    "en" -> "English"
+    "hi" -> "Hindi"
+    "ml" -> "Malayalam"
+    "ta" -> "Tamil"
+    "te" -> "Telugu"
+    "kn" -> "Kannada"
+    "bn" -> "Bengali"
+    "mr" -> "Marathi"
+    "de" -> "German"
+    "fr" -> "French"
+    "es" -> "Spanish"
+    "ja" -> "Japanese"
+    "ko" -> "Korean"
+    "zh" -> "Chinese"
+    else -> code.uppercase()
+}

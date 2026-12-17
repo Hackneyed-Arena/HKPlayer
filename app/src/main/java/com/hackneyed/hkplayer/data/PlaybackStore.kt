@@ -1,0 +1,94 @@
+package com.hackneyed.hkplayer.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import org.json.JSONObject
+
+/**
+ * Persists per-video playback positions so folder rows can show a watched
+ * progress bar and the home screen can offer a mini resume strip.
+ */
+class PlaybackStore(context: Context) {
+
+    data class Entry(
+        val uri: String,
+        val title: String,
+        val positionMs: Long,
+        val durationMs: Long,
+        val updatedAt: Long
+    ) {
+        val fraction: Float
+            get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+
+        val remainingMs: Long get() = (durationMs - positionMs).coerceAtLeast(0)
+    }
+
+    private val prefs =
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _entries = MutableStateFlow(load())
+    val entries: StateFlow<Map<String, Entry>> = _entries.asStateFlow()
+
+    fun save(entry: Entry) {
+        persist(_entries.value + (entry.uri to entry))
+    }
+
+    fun clear(uri: String) {
+        persist(_entries.value - uri)
+    }
+
+    fun progressFor(uri: String): Float = _entries.value[uri]?.fraction ?: 0f
+
+    /** Most recent entry that can still be resumed. */
+    fun resumable(): Entry? = _entries.value.values
+        .filter { it.positionMs > 2_000 && it.durationMs > 0 && it.positionMs < it.durationMs - 3_000 }
+        .maxByOrNull { it.updatedAt }
+
+    private fun persist(entries: Map<String, Entry>) {
+        val json = JSONObject()
+        entries.values.forEach { entry ->
+            json.put(
+                entry.uri,
+                JSONObject()
+                    .put("title", entry.title)
+                    .put("position", entry.positionMs)
+                    .put("duration", entry.durationMs)
+                    .put("updated", entry.updatedAt)
+            )
+        }
+        prefs.edit().putString(KEY_ENTRIES, json.toString()).apply()
+        _entries.update { entries }
+    }
+
+    private fun load(): Map<String, Entry> {
+        val raw = prefs.getString(KEY_ENTRIES, null) ?: return emptyMap()
+        return try {
+            val json = JSONObject(raw)
+            buildMap {
+                json.keys().forEach { uri ->
+                    val obj = json.getJSONObject(uri)
+                    put(
+                        uri,
+                        Entry(
+                            uri = uri,
+                            title = obj.optString("title", "Video"),
+                            positionMs = obj.optLong("position"),
+                            durationMs = obj.optLong("duration"),
+                            updatedAt = obj.optLong("updated")
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    private companion object {
+        const val PREFS_NAME = "hk_player_playback"
+        const val KEY_ENTRIES = "entries"
+    }
+}

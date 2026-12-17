@@ -1,0 +1,369 @@
+package com.hackneyed.hkplayer.ui.folders
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Sort
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import com.hackneyed.hkplayer.data.FolderItem
+import com.hackneyed.hkplayer.data.MediaRepository
+import com.hackneyed.hkplayer.data.PlaybackStore
+import com.hackneyed.hkplayer.data.formatDuration
+import com.hackneyed.hkplayer.ui.components.FolderRow
+import com.hackneyed.hkplayer.ui.components.HkBottomNav
+import com.hackneyed.hkplayer.ui.components.HkIconButton
+import com.hackneyed.hkplayer.ui.components.HomeTab
+import com.hackneyed.hkplayer.ui.components.LocalThumbnailLoader
+import com.hackneyed.hkplayer.ui.components.rememberDelayedLoading
+
+private enum class FolderSort(val label: String) {
+    NAME("Name"),
+    NEWEST("Newest"),
+    SIZE("Size"),
+    VIDEO_COUNT("Video count")
+}
+
+@Composable
+fun FoldersScreen(
+    repository: MediaRepository,
+    playbackStore: PlaybackStore,
+    onOpenFolder: (FolderItem) -> Unit,
+    onResumeVideo: (PlaybackStore.Entry) -> Unit,
+    onSelectTab: (HomeTab) -> Unit
+) {
+    var folders by remember { mutableStateOf<List<FolderItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var refreshKey by remember { mutableIntStateOf(0) }
+    var searchActive by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var sort by rememberSaveable { mutableStateOf(FolderSort.NAME) }
+    var sortMenuOpen by remember { mutableStateOf(false) }
+    var overflowOpen by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+
+    LaunchedEffect(refreshKey) {
+        loading = true
+        folders = repository.folders()
+        loading = false
+    }
+
+    val playbackEntries by playbackStore.entries.collectAsStateWithLifecycle()
+    val resumeEntry = remember(playbackEntries) {
+        playbackEntries.values
+            .filter { it.positionMs > 2_000 && it.durationMs > 0 && it.positionMs < it.durationMs - 3_000 }
+            .maxByOrNull { it.updatedAt }
+    }
+    val showLoading = rememberDelayedLoading(loading)
+
+    val visibleFolders = remember(folders, query, sort) {
+        val filtered = if (query.isBlank()) folders
+        else folders.filter { it.name.contains(query, ignoreCase = true) }
+        when (sort) {
+            FolderSort.NAME -> filtered.sortedBy { it.name.lowercase() }
+            FolderSort.NEWEST -> filtered.sortedByDescending { it.newestDate }
+            FolderSort.SIZE -> filtered.sortedByDescending { it.totalSize }
+            FolderSort.VIDEO_COUNT -> filtered.sortedByDescending { it.videoCount }
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+    ) {
+        // ---- Top app bar -------------------------------------------------
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (searchActive) {
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        fontSize = 16.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 4.dp, end = 8.dp),
+                    decorationBox = { inner ->
+                        if (query.isEmpty()) {
+                            Text(
+                                "Search folders",
+                                fontSize = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        inner()
+                    }
+                )
+                HkIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close search",
+                    onClick = {
+                        searchActive = false
+                        query = ""
+                        focusManager.clearFocus()
+                    }
+                )
+            } else {
+                Text(
+                    text = "Folders",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 4.dp)
+                )
+                HkIconButton(
+                    icon = Icons.Rounded.Search,
+                    contentDescription = "Search videos & folders",
+                    onClick = { searchActive = true }
+                )
+                Box {
+                    HkIconButton(
+                        icon = Icons.Rounded.Sort,
+                        contentDescription = "Sort folders",
+                        onClick = { sortMenuOpen = true }
+                    )
+                    DropdownMenu(
+                        expanded = sortMenuOpen,
+                        onDismissRequest = { sortMenuOpen = false },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        FolderSort.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = mode.label,
+                                        color = if (mode == sort) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    sort = mode
+                                    sortMenuOpen = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Box {
+                    HkIconButton(
+                        icon = Icons.Rounded.MoreVert,
+                        contentDescription = "Settings",
+                        onClick = { overflowOpen = true }
+                    )
+                    DropdownMenu(
+                        expanded = overflowOpen,
+                        onDismissRequest = { overflowOpen = false },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Rescan library") },
+                            onClick = {
+                                overflowOpen = false
+                                repository.invalidate()
+                                refreshKey++
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("About HK Player") },
+                            onClick = { overflowOpen = false }
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---- Folder list -------------------------------------------------
+        Box(modifier = Modifier.weight(1f)) {
+            when {
+                showLoading -> CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center),
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                !loading && visibleFolders.isEmpty() -> Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Folder,
+                        contentDescription = null,
+                        modifier = Modifier.size(40.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = if (query.isBlank()) "No videos found on this device"
+                        else "No folders match \"$query\"",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        horizontal = 12.dp,
+                        vertical = 4.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    items(visibleFolders, key = { it.bucketId }) { folder ->
+                        FolderRow(
+                            folder = folder,
+                            isNew = folder.isNew(),
+                            onClick = { onOpenFolder(folder) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---- Mini resume strip -------------------------------------------
+        if (resumeEntry != null) {
+            MiniResumeStrip(
+                entry = resumeEntry,
+                onClick = { onResumeVideo(resumeEntry) }
+            )
+        }
+
+        // ---- Bottom navigation -------------------------------------------
+        HkBottomNav(selected = HomeTab.FOLDERS, onSelect = onSelectTab)
+    }
+}
+
+@Composable
+private fun MiniResumeStrip(entry: PlaybackStore.Entry, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val interaction = remember { MutableInteractionSource() }
+    val thumbRequest = remember(entry.uri) {
+        ImageRequest.Builder(context)
+            .data(entry.uri)
+            .size(176, 128)
+            .crossfade(false)
+            .build()
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(bottom = 8.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(44.dp)
+                .height(32.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.Black)
+        ) {
+            AsyncImage(
+                model = thumbRequest,
+                imageLoader = LocalThumbnailLoader.current,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = entry.title,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
+            Text(
+                text = "Resume • ${formatDuration(entry.remainingMs)} left",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = "Resume",
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onPrimary
+            )
+        }
+    }
+}

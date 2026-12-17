@@ -1,0 +1,62 @@
+package com.hackneyed.hkplayer.player
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import kotlinx.coroutines.flow.StateFlow
+
+/** How the video surface maps the picture into the viewport. */
+enum class ResizeMode { FIT, FILL, SIXTEEN_NINE }
+
+/** One selectable audio or subtitle track. */
+data class TrackOption(
+    val id: String,
+    val label: String,
+    val selected: Boolean
+)
+
+/** Immutable snapshot of everything the player UI needs to render. */
+data class PlayerState(
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = true,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val speed: Float = 1f,
+    val resizeMode: ResizeMode = ResizeMode.FIT,
+    val audioTracks: List<TrackOption> = emptyList(),
+    val subtitleTracks: List<TrackOption> = emptyList(),
+    val subtitlesEnabled: Boolean = false,
+    val videoCodec: String? = null,
+    val videoHeight: Int = 0,
+    val audioCodec: String? = null,
+    val audioSampleRate: Int = 0,
+    val errorMessage: String? = null
+)
+
+/**
+ * Backend-agnostic playback contract. The UI only ever talks to this
+ * interface, so the current Media3 ExoPlayer implementation can be replaced
+ * by a LibVLC implementation without touching any screen code.
+ */
+interface PlayerController {
+    val state: StateFlow<PlayerState>
+
+    fun play()
+    fun pause()
+    fun togglePlay()
+    fun seekTo(positionMs: Long)
+    fun seekBy(deltaMs: Long)
+    fun setSpeed(speed: Float)
+    fun setResizeMode(mode: ResizeMode)
+
+    /** Select an audio track by [TrackOption.id], or null for the default. */
+    fun selectAudioTrack(id: String?)
+
+    /** Select a subtitle track by id, or null to disable subtitles. */
+    fun selectSubtitleTrack(id: String?)
+
+    fun release()
+
+    /** The actual video surface, provided by the backend implementation. */
+    @Composable
+    fun VideoSurface(modifier: Modifier)
+}

@@ -1,16 +1,73 @@
 package com.hackneyed.hkplayer
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import coil.ImageLoader
+import coil.decode.VideoFrameDecoder
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import com.hackneyed.hkplayer.data.MediaRepository
+import com.hackneyed.hkplayer.data.PlaybackStore
+import com.hackneyed.hkplayer.data.VideoItem
+import com.hackneyed.hkplayer.data.VideoThumbnailFetcher
+import com.hackneyed.hkplayer.ui.allvideos.AllVideosScreen
+import com.hackneyed.hkplayer.ui.components.HomeTab
+import com.hackneyed.hkplayer.ui.components.LocalThumbnailLoader
+import com.hackneyed.hkplayer.ui.components.TonalIconCircle
+import com.hackneyed.hkplayer.ui.folders.FoldersScreen
+import com.hackneyed.hkplayer.ui.foldervideos.FolderVideosScreen
+import com.hackneyed.hkplayer.ui.network.NetworkScreen
+import com.hackneyed.hkplayer.ui.player.VideoPlayerScreen
 import com.hackneyed.hkplayer.ui.theme.HKPlayerTheme
 
 class MainActivity : ComponentActivity() {
@@ -19,29 +76,275 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             HKPlayerTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Greeting(
-                        name = "Android",
-                        modifier = Modifier.padding(innerPadding)
-                    )
-                }
+                HKPlayerApp()
             }
         }
     }
 }
 
 @Composable
-fun Greeting(name: String, modifier: Modifier = Modifier) {
-    Text(
-        text = "Hello $name!",
-        modifier = modifier
-    )
+fun HKPlayerApp() {
+    val context = LocalContext.current
+    val repository = remember { MediaRepository(context) }
+    val playbackStore = remember { PlaybackStore(context) }
+    val imageLoader = remember {
+        ImageLoader.Builder(context)
+            .components {
+                // Fast path: MediaProvider's cached, downscaled thumbnails.
+                add(VideoThumbnailFetcher.Factory())
+                // Fallback for platforms / files without a system thumbnail.
+                add(VideoFrameDecoder.Factory())
+            }
+            .memoryCache {
+                MemoryCache.Builder(context)
+                    .maxSizePercent(0.15)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(context.cacheDir.resolve("thumbnail_cache"))
+                    .maxSizeBytes(64L * 1024 * 1024)
+                    .build()
+            }
+            .crossfade(false)
+            .build()
+    }
+
+    MediaPermissionGate {
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalThumbnailLoader provides imageLoader
+        ) {
+            HKPlayerNavHost(repository = repository, playbackStore = playbackStore)
+        }
+    }
 }
 
-@Preview(showBackground = true)
 @Composable
-fun GreetingPreview() {
-    HKPlayerTheme {
-        Greeting("Android")
+fun HKPlayerNavHost(repository: MediaRepository, playbackStore: PlaybackStore) {
+    val navController = rememberNavController()
+
+    fun openTab(tab: HomeTab) {
+        navController.navigate(tab.route) {
+            popUpTo("folders") { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
     }
+
+    fun openPlayer(video: VideoItem, startMs: Long) {
+        val route = "player?uri=${Uri.encode(video.uri.toString())}" +
+            "&title=${Uri.encode(video.displayName)}" +
+            "&startMs=$startMs"
+        navController.navigate(route)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        NavHost(
+            navController = navController,
+            startDestination = "folders",
+            // Tab switches: quick cross-fade instead of the 700ms default.
+            enterTransition = { fadeIn(tween(180)) },
+            exitTransition = { fadeOut(tween(140)) },
+            popEnterTransition = { fadeIn(tween(180)) },
+            popExitTransition = { fadeOut(tween(140)) }
+        ) {
+        composable("folders") {
+            FoldersScreen(
+                repository = repository,
+                playbackStore = playbackStore,
+                onOpenFolder = { folder ->
+                    navController.navigate("folder/${folder.bucketId}?name=${Uri.encode(folder.name)}")
+                },
+                onResumeVideo = { entry ->
+                    val route = "player?uri=${Uri.encode(entry.uri)}" +
+                        "&title=${Uri.encode(entry.title)}" +
+                        "&startMs=${entry.positionMs}"
+                    navController.navigate(route)
+                },
+                onSelectTab = ::openTab
+            )
+        }
+
+        composable("allvideos") {
+            AllVideosScreen(
+                repository = repository,
+                playbackStore = playbackStore,
+                onPlayVideo = { video, startMs -> openPlayer(video, startMs) },
+                onSelectTab = ::openTab
+            )
+        }
+
+        composable("network") {
+            NetworkScreen(onSelectTab = ::openTab)
+        }
+
+        composable(
+            route = "folder/{bucketId}?name={name}",
+            arguments = listOf(
+                navArgument("bucketId") { type = NavType.LongType },
+                navArgument("name") {
+                    type = NavType.StringType
+                    defaultValue = "Folder"
+                }
+            ),
+            // Drill-down: slide in from the right, reverse on back.
+            enterTransition = {
+                slideInHorizontally(animationSpec = tween(280)) { it } + fadeIn(tween(280))
+            },
+            exitTransition = {
+                slideOutHorizontally(animationSpec = tween(240)) { -it / 5 } + fadeOut(tween(240))
+            },
+            popEnterTransition = {
+                slideInHorizontally(animationSpec = tween(240)) { -it / 5 } + fadeIn(tween(240))
+            },
+            popExitTransition = {
+                slideOutHorizontally(animationSpec = tween(280)) { it } + fadeOut(tween(280))
+            }
+        ) { backStackEntry ->
+            val bucketId = backStackEntry.arguments?.getLong("bucketId") ?: 0L
+            val name = backStackEntry.arguments?.getString("name") ?: "Folder"
+            FolderVideosScreen(
+                repository = repository,
+                playbackStore = playbackStore,
+                bucketId = bucketId,
+                folderName = name,
+                onBack = { navController.popBackStack() },
+                onPlayVideo = { video, startMs -> openPlayer(video, startMs) }
+            )
+        }
+
+        composable(
+            route = "player?uri={uri}&title={title}&startMs={startMs}",
+            arguments = listOf(
+                navArgument("uri") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("title") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                },
+                navArgument("startMs") {
+                    type = NavType.LongType
+                    defaultValue = 0L
+                }
+            ),
+            // Player: plain fade into the black canvas.
+            enterTransition = { fadeIn(tween(220)) },
+            exitTransition = { fadeOut(tween(180)) },
+            popEnterTransition = { fadeIn(tween(220)) },
+            popExitTransition = { fadeOut(tween(180)) }
+        ) { backStackEntry ->
+            val uriString = backStackEntry.arguments?.getString("uri").orEmpty()
+            val title = backStackEntry.arguments?.getString("title").orEmpty()
+            val startMs = backStackEntry.arguments?.getLong("startMs") ?: 0L
+            if (uriString.isNotEmpty()) {
+                VideoPlayerScreen(
+                    videoUri = Uri.parse(uriString),
+                    title = title.ifBlank { "Video" },
+                    startMs = startMs,
+                    playbackStore = playbackStore,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+        }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Runtime media permission
+// ---------------------------------------------------------------------------
+
+@Composable
+fun MediaPermissionGate(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    var granted by remember { mutableStateOf(hasMediaPermission(context)) }
+
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { granted = hasMediaPermission(context) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) granted = hasMediaPermission(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!granted) launcher.launch(mediaPermissions())
+    }
+
+    if (granted) {
+        content()
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .padding(32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            TonalIconCircle(icon = Icons.Rounded.Folder, size = 64.dp, iconSize = 30.dp)
+            Text(
+                text = "Access your videos",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = 16.dp)
+            )
+            Text(
+                text = "HK Player needs permission to read videos stored on this device.",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 6.dp, bottom = 20.dp)
+            )
+            Button(
+                onClick = { launcher.launch(mediaPermissions()) },
+                shape = RoundedCornerShape(50)
+            ) {
+                Text("Allow access", fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+private fun mediaPermissions(): Array<String> = when {
+    Build.VERSION.SDK_INT >= 34 -> arrayOf(
+        Manifest.permission.READ_MEDIA_VIDEO,
+        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+    )
+
+    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
+    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+}
+
+private fun hasMediaPermission(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT >= 33) {
+        if (ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_MEDIA_VIDEO
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            return true
+        }
+        // Android 14+ can grant access to only the user-selected videos.
+        return Build.VERSION.SDK_INT >= 34 && ContextCompat.checkSelfPermission(
+            context,
+            "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+    return ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    ) == PackageManager.PERMISSION_GRANTED
 }
