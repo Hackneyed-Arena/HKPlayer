@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,7 +41,8 @@ import androidx.compose.ui.unit.sp
 fun LockScreen(
     biometricEnabled: Boolean,
     onBiometric: () -> Unit,
-    onUnlock: (String) -> Boolean
+    onUnlock: (String) -> Boolean,
+    onForgotPin: () -> Unit = {}
 ) {
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
@@ -145,6 +147,13 @@ fun LockScreen(
                     tint = MaterialTheme.colorScheme.onSurface
                 )
             }
+        }
+        TextButton(onClick = onForgotPin, modifier = Modifier.padding(top = 12.dp)) {
+            Text(
+                text = "Forgot PIN?",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

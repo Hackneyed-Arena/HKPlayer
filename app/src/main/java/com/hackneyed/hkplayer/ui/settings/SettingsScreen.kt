@@ -34,7 +34,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -50,9 +49,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,6 +60,7 @@ import com.hackneyed.hkplayer.data.MediaRepository
 import com.hackneyed.hkplayer.ui.components.AboutDialog
 import com.hackneyed.hkplayer.ui.components.HkIconButton
 import com.hackneyed.hkplayer.ui.components.TonalIconCircle
+import com.hackneyed.hkplayer.ui.lock.PinSetupDialog
 
 @Composable
 fun SettingsScreen(
@@ -83,10 +80,9 @@ fun SettingsScreen(
     var lockEnabled by remember { mutableStateOf(appLock.isEnabled()) }
     var biometricEnabled by remember { mutableStateOf(appLock.isBiometricEnabled()) }
     var showPinDialog by remember { mutableStateOf(false) }
+    var pinRequiresCurrent by remember { mutableStateOf(false) }
     var enableAfterPin by remember { mutableStateOf(false) }
-    var pinDraft by remember { mutableStateOf("") }
-    var pinConfirm by remember { mutableStateOf("") }
-    var pinError by remember { mutableStateOf<String?>(null) }
+    var recoveryMessage by remember { mutableStateOf<String?>(null) }
     var showFolderPicker by remember { mutableStateOf(false) }
     var allFolders by remember { mutableStateOf<List<FolderItem>>(emptyList()) }
     var foldersLoading by remember { mutableStateOf(false) }
@@ -115,6 +111,28 @@ fun SettingsScreen(
                 )
             }
             settingsStore.update { it.copy(subtitleFolderUri = uri.toString()) }
+        }
+    }
+    val pinRecoveryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            pinRequiresCurrent = false
+            showPinDialog = true
+        }
+    }
+    fun launchPinRecovery() {
+        val keyguard =
+            context.getSystemService(android.content.Context.KEYGUARD_SERVICE)
+                as android.app.KeyguardManager
+        val intent = keyguard.createConfirmDeviceCredentialIntent(
+            "HK Player",
+            "Confirm your screen lock to reset the app PIN"
+        )
+        if (intent != null) {
+            pinRecoveryLauncher.launch(intent)
+        } else {
+            recoveryMessage = "No device screen lock is set. Set one in Android settings to reset the PIN."
         }
     }
 
@@ -481,9 +499,7 @@ fun SettingsScreen(
                                 lockEnabled = true
                             } else {
                                 enableAfterPin = true
-                                pinDraft = ""
-                                pinConfirm = ""
-                                pinError = null
+                                pinRequiresCurrent = false
                                 showPinDialog = true
                             }
                         } else {
@@ -510,9 +526,7 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .clickable {
                                 enableAfterPin = false
-                                pinDraft = ""
-                                pinConfirm = ""
-                                pinError = null
+                                pinRequiresCurrent = true
                                 showPinDialog = true
                             }
                             .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -655,63 +669,39 @@ fun SettingsScreen(
     }
 
     if (showPinDialog) {
-        AlertDialog(
-            onDismissRequest = { showPinDialog = false },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            title = {
-                Text(
-                    text = if (appLock.hasPin()) "Change PIN" else "Set a PIN",
-                    fontSize = 16.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+        PinSetupDialog(
+            title = when {
+                pinRequiresCurrent -> "Change PIN"
+                appLock.hasPin() -> "Set a new PIN"
+                else -> "Set a PIN"
             },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = pinDraft,
-                        onValueChange = { pinDraft = it.filter(Char::isDigit).take(4) },
-                        label = { Text("4-digit PIN") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        visualTransformation = PasswordVisualTransformation()
-                    )
-                    OutlinedTextField(
-                        value = pinConfirm,
-                        onValueChange = { pinConfirm = it.filter(Char::isDigit).take(4) },
-                        label = { Text("Confirm PIN") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        visualTransformation = PasswordVisualTransformation()
-                    )
-                    pinError?.let { message ->
-                        Text(
-                            text = message,
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
+            requireCurrentPin = pinRequiresCurrent,
+            verifyCurrentPin = { appLock.verify(it) },
+            onDismiss = { showPinDialog = false },
+            onSave = { pin ->
+                appLock.setPin(pin)
+                if (enableAfterPin) {
+                    appLock.enable()
+                    lockEnabled = true
                 }
+                enableAfterPin = false
+                showPinDialog = false
             },
+            onForgotPin = {
+                showPinDialog = false
+                launchPinRecovery()
+            }
+        )
+    }
+
+    recoveryMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { recoveryMessage = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text("PIN recovery", fontSize = 16.sp) },
+            text = { Text(message, fontSize = 12.sp) },
             confirmButton = {
-                TextButton(onClick = {
-                    when {
-                        pinDraft.length != 4 -> pinError = "PIN must be 4 digits"
-                        pinDraft != pinConfirm -> pinError = "PINs do not match"
-                        else -> {
-                            appLock.setPin(pinDraft)
-                            if (enableAfterPin) {
-                                appLock.enable()
-                                lockEnabled = true
-                            }
-                            enableAfterPin = false
-                            showPinDialog = false
-                        }
-                    }
-                }) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPinDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { recoveryMessage = null }) { Text("OK") }
             }
         )
     }

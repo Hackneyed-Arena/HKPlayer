@@ -1,6 +1,7 @@
 package com.hackneyed.hkplayer
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -27,9 +28,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -81,6 +84,7 @@ import com.hackneyed.hkplayer.ui.folders.FoldersScreen
 import com.hackneyed.hkplayer.ui.foldervideos.FolderVideosScreen
 import com.hackneyed.hkplayer.ui.history.HistoryScreen
 import com.hackneyed.hkplayer.ui.lock.LockScreen
+import com.hackneyed.hkplayer.ui.lock.PinSetupDialog
 import com.hackneyed.hkplayer.ui.network.NetworkScreen
 import com.hackneyed.hkplayer.ui.network.WebDavScreen
 import com.hackneyed.hkplayer.ui.player.VideoPlayerScreen
@@ -117,6 +121,23 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
     val shareStore = remember { ShareStore(context, SecureCredentialStore(context)) }
     var locked by remember { mutableStateOf(appLock.isEnabled()) }
     var biometricUnlock by remember { mutableStateOf(appLock.isBiometricEnabled()) }
+    var showPinRecovery by remember { mutableStateOf(false) }
+    var recoveryUnavailable by remember { mutableStateOf(false) }
+    val pinRecoveryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            showPinRecovery = true
+        }
+    }
+    fun launchPinRecovery() {
+        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
+        val intent = keyguard.createConfirmDeviceCredentialIntent(
+            "HK Player",
+            "Confirm your screen lock to reset the app PIN"
+        )
+        if (intent != null) pinRecoveryLauncher.launch(intent) else recoveryUnavailable = true
+    }
     val lockLifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lockLifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -189,6 +210,39 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
                                 true
                             } else {
                                 false
+                            }
+                        },
+                        onForgotPin = ::launchPinRecovery
+                    )
+                }
+                if (showPinRecovery) {
+                    PinSetupDialog(
+                        title = "Reset app PIN",
+                        requireCurrentPin = false,
+                        verifyCurrentPin = { true },
+                        onDismiss = { showPinRecovery = false },
+                        onSave = { pin ->
+                            appLock.setPin(pin)
+                            appLock.enable()
+                            showPinRecovery = false
+                            locked = false
+                        }
+                    )
+                }
+                if (recoveryUnavailable) {
+                    AlertDialog(
+                        onDismissRequest = { recoveryUnavailable = false },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        title = { Text("No screen lock set", fontSize = 16.sp) },
+                        text = {
+                            Text(
+                                "Set a screen lock in Android settings to recover your PIN, or clear HK Player's app data to remove the app lock.",
+                                fontSize = 12.sp
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { recoveryUnavailable = false }) {
+                                Text("OK")
                             }
                         }
                     )
