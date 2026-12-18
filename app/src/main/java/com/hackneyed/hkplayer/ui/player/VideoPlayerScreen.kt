@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.media.AudioManager
 import android.net.Uri
 import android.util.Rational
 import android.view.WindowManager
@@ -18,6 +19,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +39,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -47,6 +52,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -74,12 +81,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -127,6 +136,7 @@ fun VideoPlayerScreen(
     var showTrackDialog by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
+    var gestureIndicator by remember { mutableStateOf<GestureIndicator?>(null) }
     var exiting by remember { mutableStateOf(false) }
 
     /**
@@ -192,6 +202,13 @@ fun VideoPlayerScreen(
     }
 
     BackHandler { exitPlayer() }
+
+    val gestureModifier = playerGestureModifier(
+        controller = controller,
+        state = state,
+        activity = activity,
+        locked = locked
+    ) { gestureIndicator = it }
 
     fun guarded(action: () -> Unit) {
         if (locked) showToast("Controls locked") else action()
@@ -277,6 +294,11 @@ fun VideoPlayerScreen(
         onDispose {
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window?.let { win ->
+                val attrs = win.attributes
+                attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                win.attributes = attrs
+            }
             // Hand orientation back to the system (respects the user's
             // rotation lock / auto-rotate setting) unless the back flow is
             // already scheduling it after the pop.
@@ -314,6 +336,7 @@ fun VideoPlayerScreen(
                     interactionSource = tapInteraction,
                     indication = null
                 ) { toggleHud() }
+                .then(gestureModifier)
         )
 
         if (state.errorMessage != null) {
@@ -348,7 +371,8 @@ fun VideoPlayerScreen(
                     .clickable(
                         interactionSource = scrimInteraction,
                         indication = null
-                    ) { toggleHud() },
+                    ) { toggleHud() }
+                    .then(gestureModifier),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
@@ -553,6 +577,41 @@ fun VideoPlayerScreen(
                     }
                 }
             )
+        }
+
+        // ---- Gesture indicator -------------------------------------------
+        gestureIndicator?.let { indicator ->
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .padding(horizontal = 22.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                indicator.icon?.let { icon ->
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(26.dp),
+                        tint = Color.White
+                    )
+                }
+                Text(
+                    text = indicator.text,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                indicator.subText?.let { sub ->
+                    Text(
+                        text = sub,
+                        color = Color.White.copy(alpha = 0.6f),
+                        fontSize = 11.sp
+                    )
+                }
+            }
         }
 
         // ---- Floating toast ----------------------------------------------
@@ -994,4 +1053,147 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+// ---------------------------------------------------------------------------
+// Swipe gestures: brightness (left), volume (right), seek (horizontal)
+// ---------------------------------------------------------------------------
+
+private enum class DragMode { BRIGHTNESS, VOLUME, SEEK }
+
+internal data class GestureIndicator(
+    val icon: androidx.compose.ui.graphics.vector.ImageVector?,
+    val text: String,
+    val subText: String? = null
+)
+
+@Composable
+private fun playerGestureModifier(
+    controller: PlayerController,
+    state: PlayerState,
+    activity: Activity?,
+    locked: Boolean,
+    onIndicator: (GestureIndicator?) -> Unit
+): Modifier {
+    val context = LocalContext.current
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+    val latestState by rememberUpdatedState(state)
+    val latestLocked by rememberUpdatedState(locked)
+    val latestIndicator by rememberUpdatedState(onIndicator)
+
+    return remember(controller, activity, audioManager) {
+        Modifier.pointerInput(controller, activity) {
+            var mode: DragMode? = null
+            var totalX = 0f
+            var totalY = 0f
+            var startX = 0f
+            var startBrightness = 0.5f
+            var startVolume = 0
+            var maxVolume = 1
+            var seekStartMs = 0L
+            var seekTargetMs = 0L
+
+            fun applyBrightness(value: Float) {
+                val window = activity?.window ?: return
+                val attrs = window.attributes
+                attrs.screenBrightness = value
+                window.attributes = attrs
+            }
+
+            detectDragGestures(
+                onDragStart = { position ->
+                    if (!latestLocked) {
+                        mode = null
+                        totalX = 0f
+                        totalY = 0f
+                        startX = position.x
+                        startBrightness = activity?.window?.attributes?.screenBrightness
+                            ?.takeIf { it >= 0f } ?: 0.5f
+                        maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                        startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        seekStartMs = latestState.positionMs
+                        seekTargetMs = seekStartMs
+                    }
+                },
+                onDrag = { change, amount ->
+                    if (latestLocked) return@detectDragGestures
+                    change.consume()
+                    totalX += amount.x
+                    totalY += amount.y
+                    val slop = 20.dp.toPx()
+                    if (mode == null &&
+                        (kotlin.math.abs(totalX) > slop || kotlin.math.abs(totalY) > slop)
+                    ) {
+                        mode = if (kotlin.math.abs(totalX) > kotlin.math.abs(totalY)) {
+                            DragMode.SEEK
+                        } else if (startX < size.width / 2f) {
+                            DragMode.BRIGHTNESS
+                        } else {
+                            DragMode.VOLUME
+                        }
+                    }
+                    when (mode) {
+                        DragMode.BRIGHTNESS -> {
+                            val value =
+                                (startBrightness - totalY / size.height).coerceIn(0.01f, 1f)
+                            applyBrightness(value)
+                            latestIndicator(
+                                GestureIndicator(
+                                    icon = Icons.Rounded.BrightnessMedium,
+                                    text = "${(value * 100).toInt()}%"
+                                )
+                            )
+                        }
+
+                        DragMode.VOLUME -> {
+                            val delta = -(totalY / size.height) * maxVolume
+                            val index = (startVolume + delta).roundToInt()
+                                .coerceIn(0, maxVolume)
+                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
+                            latestIndicator(
+                                GestureIndicator(
+                                    icon = if (index == 0) Icons.Rounded.VolumeOff
+                                    else Icons.Rounded.VolumeUp,
+                                    text = "${index * 100 / maxVolume}%"
+                                )
+                            )
+                        }
+
+                        DragMode.SEEK -> {
+                            val duration = latestState.durationMs
+                            if (duration > 0) {
+                                val range = (duration * 0.05f).toLong()
+                                    .coerceIn(30_000L, 600_000L)
+                                seekTargetMs = (seekStartMs + (totalX / size.width * range).toLong())
+                                    .coerceIn(0L, duration)
+                                val signed = seekTargetMs - seekStartMs
+                                latestIndicator(
+                                    GestureIndicator(
+                                        icon = if (signed >= 0) Icons.Rounded.FastForward
+                                        else Icons.Rounded.FastRewind,
+                                        text = formatDuration(seekTargetMs),
+                                        subText = (if (signed >= 0) "+" else "-") +
+                                            formatDuration(kotlin.math.abs(signed))
+                                    )
+                                )
+                            }
+                        }
+
+                        null -> Unit
+                    }
+                },
+                onDragEnd = {
+                    if (mode == DragMode.SEEK && !latestLocked) controller.seekTo(seekTargetMs)
+                    mode = null
+                    latestIndicator(null)
+                },
+                onDragCancel = {
+                    mode = null
+                    latestIndicator(null)
+                }
+            )
+        }
+    }
 }
