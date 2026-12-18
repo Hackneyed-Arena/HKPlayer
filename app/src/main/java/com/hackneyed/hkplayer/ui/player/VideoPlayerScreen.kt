@@ -241,6 +241,16 @@ fun VideoPlayerScreen(
         }
     }
 
+    // Keep PiP params fresh: leaving the app while playing enters PiP.
+    LaunchedEffect(state.isPlaying) {
+        activity?.setPictureInPictureParams(
+            android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .setAutoEnterEnabled(state.isPlaying)
+                .build()
+        )
+    }
+
     // Persist the position when leaving the player.
     val latestState by rememberUpdatedState(state)
     val latestTitle by rememberUpdatedState(title)
@@ -305,6 +315,12 @@ fun VideoPlayerScreen(
             if (!exiting) {
                 activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
             }
+            // Don't auto-enter PiP from other screens.
+            activity?.setPictureInPictureParams(
+                android.app.PictureInPictureParams.Builder()
+                    .setAutoEnterEnabled(false)
+                    .build()
+            )
         }
     }
 
