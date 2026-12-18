@@ -19,7 +19,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,7 +84,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.foundation.focusable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -209,9 +210,30 @@ fun VideoPlayerScreen(
         lastInteraction.longValue = System.currentTimeMillis()
     }
 
+    fun guarded(action: () -> Unit) {
+        if (locked) showToast("Controls locked") else action()
+    }
+
+    var unlockChipVisible by remember { mutableStateOf(false) }
+    LaunchedEffect(unlockChipVisible, locked) {
+        if (unlockChipVisible && locked) {
+            delay(3_000)
+            unlockChipVisible = false
+        }
+    }
+    fun lockControls() {
+        locked = true
+        hudVisible = false
+        unlockChipVisible = false
+    }
+    fun unlockControls() {
+        locked = false
+        unlockChipVisible = false
+        revealHud()
+    }
     fun toggleHud() {
         if (locked) {
-            showToast("Tap lock icon to unlock")
+            unlockChipVisible = true
             return
         }
         if (hudVisible) {
@@ -223,16 +245,22 @@ fun VideoPlayerScreen(
 
     BackHandler { exitPlayer() }
 
-    val gestureModifier = playerGestureModifier(
-        controller = controller,
-        state = state,
-        activity = activity,
-        locked = locked
-    ) { gestureIndicator = it }
-
-    fun guarded(action: () -> Unit) {
-        if (locked) showToast("Controls locked") else action()
+    // Hold-to-2x temporary speed boost.
+    var boostActive by remember { mutableStateOf(false) }
+    var boostPrevSpeed by remember { mutableFloatStateOf(1f) }
+    fun setBoost(active: Boolean) {
+        if (active) {
+            if (locked || !state.isPlaying) return
+            boostPrevSpeed = state.speed
+            boostActive = true
+            controller.setSpeed(2f)
+            revealHud()
+        } else if (boostActive) {
+            boostActive = false
+            controller.setSpeed(boostPrevSpeed)
+        }
     }
+
 
     fun seekGuarded(deltaMs: Long) {
         guarded {
@@ -318,6 +346,63 @@ fun VideoPlayerScreen(
             else -> false
         }
     }
+
+    // A-B repeat loop.
+    var loopA by remember { mutableStateOf<Long?>(null) }
+    var loopB by remember { mutableStateOf<Long?>(null) }
+    fun cycleLoop() {
+        val pos = state.positionMs
+        val a = loopA
+        val b = loopB
+        when {
+            a == null -> {
+                loopA = pos
+                loopB = null
+                showToast("A: ${formatDuration(pos)}")
+            }
+            b == null -> {
+                if (pos > a + 1_000) {
+                    loopB = pos
+                    showToast("A-B: ${formatDuration(a)} – ${formatDuration(pos)}")
+                } else {
+                    loopA = pos
+                    showToast("A: ${formatDuration(pos)}")
+                }
+            }
+            else -> {
+                loopA = null
+                loopB = null
+                showToast("Loop off")
+            }
+        }
+    }
+    LaunchedEffect(loopA, loopB, state.positionMs) {
+        val a = loopA ?: return@LaunchedEffect
+        val b = loopB ?: return@LaunchedEffect
+        if (state.positionMs >= b) controller.seekTo(a)
+    }
+
+    val gestureModifier = playerGestureModifier(
+        controller = controller,
+        state = state,
+        activity = activity,
+        locked = locked,
+        doubleTapSeek = appSettings.doubleTapSeek,
+        holdToSpeed = appSettings.holdToSpeed,
+        onTap = { toggleHud() },
+        onDoubleTapSeek = { forward ->
+            if (forward) {
+                seekGuarded(10_000)
+                showToast("+10s")
+            } else {
+                seekGuarded(-10_000)
+                showToast("-10s")
+            }
+        },
+        onSpeedBoost = { setBoost(it) },
+        onIndicator = { gestureIndicator = it }
+    )
+
 
     // Auto-hide HUD after 4s without interaction while playing.
     LaunchedEffect(hudVisible, state.isPlaying, locked) {
@@ -501,7 +586,7 @@ fun VideoPlayerScreen(
 
         // ---- Center transport controls -----------------------------------
         AnimatedVisibility(
-            visible = hudVisible,
+            visible = hudVisible && !locked,
             enter = fadeIn(tween(200)),
             exit = fadeOut(tween(200)),
             modifier = Modifier.fillMaxSize()
@@ -547,7 +632,7 @@ fun VideoPlayerScreen(
 
         // ---- Top HUD ------------------------------------------------------
         AnimatedVisibility(
-            visible = hudVisible,
+            visible = hudVisible && !locked,
             enter = fadeIn(tween(200)),
             exit = fadeOut(tween(200)),
             modifier = Modifier.align(Alignment.TopCenter)
@@ -655,7 +740,7 @@ fun VideoPlayerScreen(
 
         // ---- Bottom HUD ---------------------------------------------------
         AnimatedVisibility(
-            visible = hudVisible,
+            visible = hudVisible && !locked,
             enter = fadeIn(tween(200)),
             exit = fadeOut(tween(200)),
             modifier = Modifier.align(Alignment.BottomCenter)
@@ -664,10 +749,16 @@ fun VideoPlayerScreen(
                 state = state,
                 locked = locked,
                 onLockToggle = {
-                    locked = !locked
-                    revealHud()
-                    showToast(if (locked) "Screen locked" else "Screen unlocked")
+                    lockControls()
+                    showToast("Screen locked")
                 },
+                loopLabel = when {
+                    loopA == null -> "A-B"
+                    loopB == null -> "A"
+                    else -> "A-B"
+                },
+                loopActive = loopA != null && loopB != null,
+                onCycleLoop = { cycleLoop() },
                 onSeek = { fraction ->
                     guarded {
                         val duration = state.durationMs
@@ -718,6 +809,32 @@ fun VideoPlayerScreen(
                 },
                 onRotate = { toggleOrientation() }
             )
+        }
+
+        // ---- Locked chip: minimal floating unlock affordance --------------
+        AnimatedVisibility(
+            visible = locked && unlockChipVisible,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(150)),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.65f))
+                    .clickable { unlockControls() }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = Color.White
+                )
+                Text("Locked • tap to unlock", color = Color.White, fontSize = 12.sp)
+            }
         }
 
         // ---- Gesture indicator -------------------------------------------
@@ -844,6 +961,9 @@ private fun BottomControls(
     state: PlayerState,
     locked: Boolean,
     onLockToggle: () -> Unit,
+    loopLabel: String,
+    loopActive: Boolean,
+    onCycleLoop: () -> Unit,
     onSeek: (Float) -> Unit,
     onScrubInteraction: () -> Unit,
     onSpeedCycle: () -> Unit,
@@ -1037,6 +1157,22 @@ private fun BottomControls(
                             onClick = onSpeedCycle
                         )
                         .padding(horizontal = 12.dp, vertical = 4.dp)
+                )
+                val loopInteraction = remember { MutableInteractionSource() }
+                Text(
+                    text = loopLabel,
+                    color = if (loopActive) MaterialTheme.colorScheme.primary
+                    else if (locked) Color.White.copy(alpha = 0.4f) else Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = loopInteraction,
+                            indication = null,
+                            onClick = onCycleLoop
+                        )
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
                 PlayerUtilButton(Icons.Rounded.PictureInPictureAlt, "Picture-in-Picture", onPictureInPicture)
                 PlayerUtilButton(Icons.Rounded.AspectRatio, "Aspect ratio", onCycleAspect)
@@ -1239,6 +1375,11 @@ private fun playerGestureModifier(
     state: PlayerState,
     activity: Activity?,
     locked: Boolean,
+    doubleTapSeek: Boolean,
+    holdToSpeed: Boolean,
+    onTap: () -> Unit,
+    onDoubleTapSeek: (Boolean) -> Unit,
+    onSpeedBoost: (Boolean) -> Unit,
     onIndicator: (GestureIndicator?) -> Unit
 ): Modifier {
     val context = LocalContext.current
@@ -1249,8 +1390,41 @@ private fun playerGestureModifier(
     val latestLocked by rememberUpdatedState(locked)
     val latestIndicator by rememberUpdatedState(onIndicator)
 
-    return remember(controller, activity, audioManager) {
-        Modifier.pointerInput(controller, activity) {
+    val latestOnTap by rememberUpdatedState(onTap)
+    val latestDoubleTap by rememberUpdatedState(onDoubleTapSeek)
+    val latestBoost by rememberUpdatedState(onSpeedBoost)
+    val seekOnDoubleTap by rememberUpdatedState(doubleTapSeek)
+    val boostOnHold by rememberUpdatedState(holdToSpeed)
+
+    return remember(controller, activity, audioManager, doubleTapSeek, holdToSpeed) {
+        Modifier
+            .pointerInput(controller, seekOnDoubleTap, boostOnHold) {
+                when {
+                    seekOnDoubleTap && boostOnHold -> detectTapGestures(
+                        onTap = { latestOnTap() },
+                        onDoubleTap = { offset -> latestDoubleTap(offset.x > size.width / 2f) },
+                        onLongPress = { latestBoost(true) },
+                        onPress = {
+                            tryAwaitRelease()
+                            latestBoost(false)
+                        }
+                    )
+                    seekOnDoubleTap -> detectTapGestures(
+                        onTap = { latestOnTap() },
+                        onDoubleTap = { offset -> latestDoubleTap(offset.x > size.width / 2f) }
+                    )
+                    boostOnHold -> detectTapGestures(
+                        onTap = { latestOnTap() },
+                        onLongPress = { latestBoost(true) },
+                        onPress = {
+                            tryAwaitRelease()
+                            latestBoost(false)
+                        }
+                    )
+                    else -> detectTapGestures(onTap = { latestOnTap() })
+                }
+            }
+            .pointerInput(controller, activity) {
             var mode: DragMode? = null
             var totalX = 0f
             var totalY = 0f
