@@ -9,9 +9,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.jdtech.mpv.MPVLib
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +21,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+/**
+ * Serializes mpv lifecycle calls (create/init/destroy) on one background thread
+ * so they never block the main thread and never race each other.
+ */
+internal object MpvEngine {
+    val dispatcher: CoroutineDispatcher =
+        java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "mpv-lifecycle")
+        }.asCoroutineDispatcher()
+
+    val scope = CoroutineScope(SupervisorJob() + dispatcher)
+}
 
 /**
  * libmpv implementation of [PlayerController], used as a fallback when

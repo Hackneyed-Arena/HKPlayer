@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -40,6 +41,7 @@ class FallbackPlayerController(
     private var usingFallback = false
     private var lastPositionMs = startPositionMs
     private var released = false
+    private var pendingSeekMs: Long? = null
 
     init {
         if (preferredEngine == EnginePreference.MPV) {
@@ -76,10 +78,29 @@ class FallbackPlayerController(
         }
     }
 
-    private fun switchToFallback(positionMs: Long) {
+    /**
+     * Hands playback over to mpv. Runs off the main thread: creating the mpv
+     * player opens the media through MediaProvider, which can block for
+     * seconds and used to ANR the app when scrubbing.
+     */
+    private fun switchToFallback(positionMs: Long, seekAfter: Long? = null) {
         if (usingFallback || released) return
         usingFallback = true
-        bind(MpvPlayerController(context, mediaUri, positionMs))
+        pendingSeekMs = seekAfter
+        scope.launch {
+            val mpv = withContext(MpvEngine.dispatcher) {
+                MpvPlayerController(context, mediaUri, positionMs)
+            }
+            if (released) {
+                MpvEngine.scope.launch { mpv.release() }
+                return@launch
+            }
+            bind(mpv)
+            pendingSeekMs?.let { target ->
+                pendingSeekMs = null
+                mpv.seekTo(target)
+            }
+        }
     }
 
     override fun play() = activeController.value?.play() ?: Unit
@@ -95,8 +116,13 @@ class FallbackPlayerController(
     private fun seekableBackend(positionMs: Long): PlayerController? {
         val active = activeController.value ?: return null
         if (allowFallback && !usingFallback && !_state.value.isSeekable) {
-            switchToFallback(positionMs)
-            return activeController.value
+            switchToFallback(positionMs, seekAfter = positionMs)
+            return null
+        }
+        if (usingFallback && active !is MpvPlayerController) {
+            // Handover still in flight: apply the seek once mpv is bound.
+            pendingSeekMs = positionMs
+            return null
         }
         return active
     }
@@ -136,8 +162,14 @@ class FallbackPlayerController(
         if (released) return
         released = true
         activeJob?.cancel()
-        activeController.value?.release()
+        val controller = activeController.value
         activeController.value = null
+        if (controller is MpvPlayerController) {
+            // mpv teardown can block for seconds: never on the main thread.
+            MpvEngine.scope.launch { controller.release() }
+        } else {
+            controller?.release()
+        }
         scope.cancel()
     }
 
