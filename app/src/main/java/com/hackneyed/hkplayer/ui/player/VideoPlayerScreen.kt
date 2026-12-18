@@ -38,6 +38,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.FastForward
@@ -52,8 +54,6 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -83,17 +83,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
+import androidx.core.app.OnPictureInPictureModeChangedProvider
+import androidx.core.app.PictureInPictureModeChangedInfo
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hackneyed.hkplayer.data.PlaybackStore
 import com.hackneyed.hkplayer.data.formatDuration
@@ -103,6 +104,8 @@ import com.hackneyed.hkplayer.player.PlayerState
 import com.hackneyed.hkplayer.player.ResizeMode
 import com.hackneyed.hkplayer.player.TrackOption
 import com.hackneyed.hkplayer.ui.components.HkIconButton
+import androidx.core.util.Consumer
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 private val SpeedValues = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
@@ -241,15 +244,20 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Keep PiP params fresh: leaving the app while playing enters PiP.
-    LaunchedEffect(state.isPlaying) {
+    // Keep PiP params fresh: leaving the app while playing enters PiP with
+    // the video's own aspect ratio (portrait videos stay portrait).
+    val pipAspect = remember(state.videoWidth, state.videoHeight) {
+        videoPipAspect(state.videoWidth, state.videoHeight)
+    }
+    LaunchedEffect(state.isPlaying, pipAspect) {
         activity?.setPictureInPictureParams(
             android.app.PictureInPictureParams.Builder()
-                .setAspectRatio(Rational(16, 9))
+                .setAspectRatio(pipAspect)
                 .setAutoEnterEnabled(state.isPlaying)
                 .build()
         )
     }
+
 
     // Persist the position when leaving the player.
     val latestState by rememberUpdatedState(state)
@@ -288,6 +296,23 @@ fun VideoPlayerScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Closing the PiP window stops playback instead of leaving audio running.
+    DisposableEffect(activity, lifecycleOwner) {
+        val listener = Consumer<PictureInPictureModeChangedInfo> { info ->
+            if (!info.isInPictureInPictureMode &&
+                !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            ) {
+                controller.pause()
+            }
+        }
+        (activity as? OnPictureInPictureModeChangedProvider)
+            ?.addOnPictureInPictureModeChangedListener(listener)
+        onDispose {
+            (activity as? OnPictureInPictureModeChangedProvider)
+                ?.removeOnPictureInPictureModeChangedListener(listener)
+        }
     }
 
     // Immersive edge-to-edge canvas.
@@ -552,7 +577,7 @@ fun VideoPlayerScreen(
                             hudVisible = false
                             activity.enterPictureInPictureMode(
                                 android.app.PictureInPictureParams.Builder()
-                                    .setAspectRatio(Rational(16, 9))
+                                    .setAspectRatio(pipAspect)
                                     .build()
                             )
                         } else {
@@ -1083,6 +1108,17 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.findActivity()
     else -> null
+}
+
+/** PiP aspect ratio matching the video, clamped to the platform's limits. */
+private fun videoPipAspect(width: Int, height: Int): Rational {
+    if (width <= 0 || height <= 0) return Rational(16, 9)
+    val ratio = width.toFloat() / height
+    return when {
+        ratio < 0.42f -> Rational(42, 100) // narrowest allowed: 1:2.39
+        ratio > 2.39f -> Rational(239, 100) // widest allowed: 2.39:1
+        else -> Rational(width, height)
+    }
 }
 
 // ---------------------------------------------------------------------------
