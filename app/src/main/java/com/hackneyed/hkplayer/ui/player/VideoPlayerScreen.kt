@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -48,6 +50,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AspectRatio
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
@@ -59,6 +62,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.AlertDialog
@@ -68,6 +72,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -1206,16 +1211,19 @@ fun VideoPlayerScreen(
                     onSubtitleDelay = {
                         subtitleDelayMs = it
                         controller.setSubtitleDelay(it)
+                        settingsStore.update { s -> s.copy(subtitleDelayMs = it) }
                     },
                     onAudioDelay = {
                         audioDelayMs = it
                         controller.setAudioDelay(it)
+                        settingsStore.update { s -> s.copy(audioDelayMs = it) }
                     },
                     onReset = {
                         subtitleDelayMs = 0L
                         audioDelayMs = 0L
                         controller.setSubtitleDelay(0L)
                         controller.setAudioDelay(0L)
+                        settingsStore.update { it.copy(subtitleDelayMs = 0L, audioDelayMs = 0L) }
                     }
                 )
             }
@@ -2055,6 +2063,7 @@ private fun PlayerSyncSheet(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -2065,38 +2074,63 @@ private fun PlayerSyncSheet(
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
         )
-        Text(
-            text = "Subtitle delay  ${signedDelay(subtitleDelayMs)}",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(top = 8.dp)
+        DelayControl(
+            label = "Subtitle delay",
+            valueMs = subtitleDelayMs,
+            range = -2000L..2000L,
+            onChange = onSubtitleDelay
         )
-        Slider(
-            value = subtitleDelayMs.toFloat(),
-            onValueChange = { onSubtitleDelay(it.toLong()) },
-            valueRange = -2000f..2000f,
-            steps = 39
+        DelayControl(
+            label = "Audio delay",
+            valueMs = audioDelayMs,
+            range = -1000L..1000L,
+            onChange = onAudioDelay
         )
-        Text(
-            text = "Audio delay  ${signedDelay(audioDelayMs)}",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(top = 8.dp)
-        )
-        Slider(
-            value = audioDelayMs.toFloat(),
-            onValueChange = { onAudioDelay(it.toLong()) },
-            valueRange = -1000f..1000f,
-            steps = 19
-        )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             TextButton(onClick = onReset) { Text("Reset") }
+            Text(
+                text = "Applied live by libmpv; ExoPlayer ignores delays.",
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 12.dp)
+            )
         }
+    }
+}
+
+@Composable
+private fun DelayControl(
+    label: String,
+    valueMs: Long,
+    range: LongRange,
+    onChange: (Long) -> Unit
+) {
+    val step = 100L
+    Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = "Delay is applied by the libmpv engine; ExoPlayer ignores it.",
-            fontSize = 10.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            text = "$label  ${signedDelay(valueMs)}",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = 8.dp)
         )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { onChange((valueMs - step).coerceIn(range)) }) {
+                Icon(Icons.Rounded.Remove, contentDescription = "100 ms earlier")
+            }
+            Slider(
+                value = valueMs.toFloat(),
+                onValueChange = { onChange(it.toLong()) },
+                valueRange = range.first.toFloat()..range.last.toFloat(),
+                steps = ((range.last - range.first) / step).toInt() - 1,
+                modifier = Modifier.weight(1f)
+            )
+            IconButton(onClick = { onChange((valueMs + step).coerceIn(range)) }) {
+                Icon(Icons.Rounded.Add, contentDescription = "100 ms later")
+            }
+        }
     }
 }
 
