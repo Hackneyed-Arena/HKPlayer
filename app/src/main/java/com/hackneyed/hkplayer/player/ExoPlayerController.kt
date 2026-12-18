@@ -16,6 +16,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
@@ -50,7 +51,11 @@ class ExoPlayerController(
             // DTS, ...) only for formats the platform cannot decode.
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
     ).build().apply {
-        setMediaItem(MediaItem.fromUri(mediaUri))
+        if (mediaUri.scheme == "rtsp" || mediaUri.scheme == "rtsps") {
+            setMediaSource(RtspMediaSource.Factory().createMediaSource(MediaItem.fromUri(mediaUri)))
+        } else {
+            setMediaItem(MediaItem.fromUri(mediaUri))
+        }
         prepare()
         if (startPositionMs > 0) seekTo(startPositionMs)
         playWhenReady = true

@@ -60,6 +60,7 @@ import coil.memory.MemoryCache
 import com.hackneyed.hkplayer.data.MediaRepository
 import com.hackneyed.hkplayer.data.PlaybackStore
 import com.hackneyed.hkplayer.data.SettingsStore
+import com.hackneyed.hkplayer.data.StreamHistoryStore
 import com.hackneyed.hkplayer.data.VideoItem
 import com.hackneyed.hkplayer.data.VideoThumbnailFetcher
 import com.hackneyed.hkplayer.ui.allvideos.AllVideosScreen
@@ -77,20 +78,25 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // "Open with HK Player" / ACTION_VIEW deep link.
+        val deepLinkUri = intent
+            ?.takeIf { it.action == android.content.Intent.ACTION_VIEW }
+            ?.data
         setContent {
             HKPlayerTheme {
-                HKPlayerApp()
+                HKPlayerApp(initialVideoUri = deepLinkUri)
             }
         }
     }
 }
 
 @Composable
-fun HKPlayerApp() {
+fun HKPlayerApp(initialVideoUri: Uri? = null) {
     val context = LocalContext.current
     val repository = remember { MediaRepository(context) }
     val playbackStore = remember { PlaybackStore(context) }
     val settingsStore = remember { SettingsStore(context) }
+    val streamHistory = remember { StreamHistoryStore(context) }
     val imageLoader = remember {
         ImageLoader.Builder(context)
             .components {
@@ -121,7 +127,9 @@ fun HKPlayerApp() {
             HKPlayerNavHost(
                 repository = repository,
                 playbackStore = playbackStore,
-                settingsStore = settingsStore
+                settingsStore = settingsStore,
+                streamHistory = streamHistory,
+                initialVideoUri = initialVideoUri
             )
         }
     }
@@ -131,7 +139,9 @@ fun HKPlayerApp() {
 fun HKPlayerNavHost(
     repository: MediaRepository,
     playbackStore: PlaybackStore,
-    settingsStore: SettingsStore
+    settingsStore: SettingsStore,
+    streamHistory: StreamHistoryStore,
+    initialVideoUri: Uri? = null
 ) {
     val navController = rememberNavController()
 
@@ -141,6 +151,27 @@ fun HKPlayerNavHost(
             launchSingleTop = true
             restoreState = true
         }
+    }
+
+    fun openUri(uri: Uri, title: String, startMs: Long = 0L, width: Int = 0, height: Int = 0) {
+        val route = "player?uri=${Uri.encode(uri.toString())}" +
+            "&title=${Uri.encode(title)}" +
+            "&startMs=$startMs" +
+            "&w=$width&h=$height"
+        navController.navigate(route)
+    }
+
+    // ACTION_VIEW deep link: play the shared video.
+    LaunchedEffect(initialVideoUri) {
+        val target = initialVideoUri ?: return@LaunchedEffect
+        val match = repository.allVideos().firstOrNull { it.uri == target }
+        openUri(
+            uri = target,
+            title = match?.displayName ?: target.lastPathSegment ?: "Video",
+            startMs = 0L,
+            width = match?.width ?: 0,
+            height = match?.height ?: 0
+        )
     }
 
     fun openPlayer(video: VideoItem, startMs: Long) {
@@ -202,7 +233,17 @@ fun HKPlayerNavHost(
         }
 
         composable("network") {
-            NetworkScreen(onSelectTab = ::openTab)
+            NetworkScreen(
+                history = streamHistory,
+                onPlayUrl = { url ->
+                    val uri = Uri.parse(url)
+                    openUri(
+                        uri = uri,
+                        title = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { url } ?: url
+                    )
+                },
+                onSelectTab = ::openTab
+            )
         }
 
         composable(

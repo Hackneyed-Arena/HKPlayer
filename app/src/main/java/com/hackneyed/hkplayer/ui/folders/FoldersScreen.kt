@@ -1,6 +1,11 @@
 package com.hackneyed.hkplayer.ui.folders
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -40,6 +45,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -118,6 +125,22 @@ fun FoldersScreen(
     var sortMenuOpen by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+
+    val permissionContext = LocalContext.current
+    fun hasPartialAccess(): Boolean =
+        Build.VERSION.SDK_INT >= 34 &&
+            ContextCompat.checkSelfPermission(
+                permissionContext,
+                "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+            ) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(
+                permissionContext,
+                Manifest.permission.READ_MEDIA_VIDEO
+            ) != PackageManager.PERMISSION_GRANTED
+    var partialAccess by remember { mutableStateOf(hasPartialAccess()) }
+    val accessLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { partialAccess = hasPartialAccess() }
     val focusManager = LocalFocusManager.current
     val searchFocus = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -274,6 +297,34 @@ fun FoldersScreen(
                 }
             }
         )
+
+        // Partial access banner (Android 14+): only selected media visible.
+        if (partialAccess) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .padding(bottom = 6.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Limited access: only selected videos are visible",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = {
+                        accessLauncher.launch(arrayOf(Manifest.permission.READ_MEDIA_VIDEO))
+                    }
+                ) {
+                    Text("Select more", fontSize = 11.sp)
+                }
+            }
+        }
 
         if (searchActive) {
             BasicTextField(

@@ -100,6 +100,9 @@ class MpvPlayerController(
         MPVLib.setOptionString("vo", "gpu")
         MPVLib.setOptionString("gpu-context", "android")
         MPVLib.setOptionString("hwdec", "mediacodec")
+        // Don't route plain http(s) streams through youtube-dl.
+        MPVLib.setOptionString("ytdl", "no")
+        MPVLib.setOptionString("msg-level", "all=warn")
         // Software Dolby decoding + FUSE-backed reads need a little slack to
         // avoid audio underruns.
         MPVLib.setOptionString("audio-buffer", "0.5")
