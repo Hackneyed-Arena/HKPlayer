@@ -55,7 +55,16 @@ internal object MpvEngine {
 
     /** Suspends until no mpv instance is alive (returns immediately if none). */
     suspend fun awaitIdle() {
-        _activeInstances.first { it == 0 }
+        val settled = kotlinx.coroutines.withTimeoutOrNull(5_000) {
+            _activeInstances.first { it == 0 }
+        }
+        if (settled == null) {
+            android.util.Log.w(
+                "MpvEngine",
+                "awaitIdle: ${_activeInstances.value} mpv instance(s) still alive after 5s"
+            )
+            _activeInstances.first { it == 0 }
+        }
     }
 }
 
@@ -238,9 +247,12 @@ class MpvPlayerController(
             appContext.contentResolver.openFileDescriptor(mediaUri, "r")
         }.getOrNull()?.let { pfd ->
             mediaFd = pfd
-            val duplicate = ParcelFileDescriptor.dup(pfd.fileDescriptor)
-            mpvFd = duplicate
-            "fd://${duplicate.fd}"
+            runCatching { ParcelFileDescriptor.dup(pfd.fileDescriptor) }
+                .getOrNull()
+                ?.let { duplicate ->
+                    mpvFd = duplicate
+                    "fd://${duplicate.fd}"
+                }
         } ?: mediaUri.toString()
         // The file is loaded from VideoSurface() once an output surface
         // exists; initializing the GPU output without one aborts mpv.
@@ -474,17 +486,22 @@ class MpvPlayerController(
         if (released) return
         released = true
         scope.cancel()
-        MPVLib.removeObserver(observer)
-        MPVLib.command(arrayOf("stop"))
-        MPVLib.destroy()
-        runCatching { audioManager.abandonAudioFocusRequest(focusRequest) }
-        MpvEngine.instanceDestroyed()
-        // mpv owns the duplicated fd once playback stops; closing it again is
-        // harmless but may report EBADF.
-        runCatching { mpvFd?.close() }
-        runCatching { mediaFd?.close() }
-        mpvFd = null
-        mediaFd = null
+        try {
+            runCatching { MPVLib.removeObserver(observer) }
+            runCatching { MPVLib.command(arrayOf("stop")) }
+            runCatching { MPVLib.destroy() }
+            runCatching { audioManager.abandonAudioFocusRequest(focusRequest) }
+            // mpv owns the duplicated fd once playback stops; closing it again
+            // is harmless but may report EBADF.
+            runCatching { mpvFd?.close() }
+            runCatching { mediaFd?.close() }
+            mpvFd = null
+            mediaFd = null
+        } finally {
+            // Must always run: a leaked count makes every later player wait
+            // forever for the singleton.
+            MpvEngine.instanceDestroyed()
+        }
     }
 
     @Composable
