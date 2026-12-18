@@ -15,7 +15,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
@@ -75,7 +74,10 @@ class MpvPlayerController(
     private val _state = MutableStateFlow(PlayerState(isBuffering = false, isSeekable = true, engineName = "libmpv"))
     override val state = _state.asStateFlow()
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // All mpv JNI calls run on the process-wide mpv thread: property reads
+    // can block for seconds while a file loads and must never stall the UI
+    // thread (this caused an input-dispatch ANR).
+    private val scope = CoroutineScope(SupervisorJob() + MpvEngine.dispatcher)
     private var released = false
     private var pendingSeekMs: Long? = startPositionMs.takeIf { it > 0 }
     private var mediaFd: ParcelFileDescriptor? = null
@@ -91,30 +93,34 @@ class MpvPlayerController(
     private var baseVolumePercent = 100.0
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (released) return@OnAudioFocusChangeListener
-        when (change) {
-            AudioManager.AUDIOFOCUS_LOSS -> {
-                resumeOnFocusGain = false
-                pause()
-            }
-
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                resumeOnFocusGain = MPVLib.getPropertyBoolean("pause") != true
-                pause()
-            }
-
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                ducked = true
-                MPVLib.setPropertyDouble("volume", baseVolumePercent * 0.3)
-            }
-
-            AudioManager.AUDIOFOCUS_GAIN -> {
-                if (ducked) {
-                    ducked = false
-                    MPVLib.setPropertyDouble("volume", baseVolumePercent)
-                }
-                if (resumeOnFocusGain) {
+        // Listener runs on the main looper; mpv calls go to the mpv thread.
+        scope.launch {
+            when (change) {
+                AudioManager.AUDIOFOCUS_LOSS -> {
                     resumeOnFocusGain = false
-                    play()
+                    MPVLib.setPropertyBoolean("pause", true)
+                }
+
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    resumeOnFocusGain = MPVLib.getPropertyBoolean("pause") != true
+                    MPVLib.setPropertyBoolean("pause", true)
+                }
+
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                    ducked = true
+                    MPVLib.setPropertyDouble("volume", baseVolumePercent * 0.3)
+                }
+
+                AudioManager.AUDIOFOCUS_GAIN -> {
+                    if (ducked) {
+                        ducked = false
+                        MPVLib.setPropertyDouble("volume", baseVolumePercent)
+                    }
+                    if (resumeOnFocusGain) {
+                        resumeOnFocusGain = false
+                        _state.update { it.copy(isEnded = false) }
+                        MPVLib.setPropertyBoolean("pause", false)
+                    }
                 }
             }
         }
@@ -163,13 +169,18 @@ class MpvPlayerController(
             when (event) {
                 MPVLib.MPV_EVENT_FILE_LOADED -> {
                     _state.update { it.copy(isBuffering = false, isEnded = false) }
-                    pendingSeekMs?.let { target ->
-                        pendingSeekMs = null
-                        // Keyframe seek keeps the handover fast on huge files.
-                        MPVLib.command(arrayOf("seek", (target / 1000.0).toString(), "absolute+keyframes"))
+                    // Never call the mpv API from its own event thread.
+                    scope.launch {
+                        pendingSeekMs?.let { target ->
+                            pendingSeekMs = null
+                            // Keyframe seek keeps the handover fast on huge files.
+                            MPVLib.command(
+                                arrayOf("seek", (target / 1000.0).toString(), "absolute+keyframes")
+                            )
+                        }
+                        refreshTracksNow()
+                        refreshMediaInfoNow()
                     }
-                    refreshTracks()
-                    refreshMediaInfo()
                 }
 
                 MPVLib.MPV_EVENT_END_FILE -> {
@@ -258,68 +269,72 @@ class MpvPlayerController(
     }
 
     private fun refreshTracks() {
-        scope.launch {
-            if (released) return@launch
-            val count = MPVLib.getPropertyInt("track-list/count") ?: 0
-            val audio = mutableListOf<TrackOption>()
-            val subtitles = mutableListOf<TrackOption>()
-            for (index in 0 until count) {
-                val type = MPVLib.getPropertyString("track-list/$index/type") ?: continue
-                val id = MPVLib.getPropertyInt("track-list/$index/id")?.toString() ?: continue
-                val language = MPVLib.getPropertyString("track-list/$index/lang")
-                val title = MPVLib.getPropertyString("track-list/$index/title")
-                val codec = MPVLib.getPropertyString("track-list/$index/codec")
-                val selected = MPVLib.getPropertyBoolean("track-list/$index/selected") == true
-                val label = buildString {
-                    append(title ?: language?.let(::mpvLanguageName) ?: "Audio")
-                    codec?.let { append(" ($it)") }
-                }
-                when (type) {
-                    "audio" -> audio += TrackOption(id, label, selected)
-                    "sub" -> subtitles += TrackOption(id, label, selected)
-                }
+        scope.launch { refreshTracksNow() }
+    }
+
+    private fun refreshTracksNow() {
+        if (released) return
+        val count = MPVLib.getPropertyInt("track-list/count") ?: 0
+        val audio = mutableListOf<TrackOption>()
+        val subtitles = mutableListOf<TrackOption>()
+        for (index in 0 until count) {
+            val type = MPVLib.getPropertyString("track-list/$index/type") ?: continue
+            val id = MPVLib.getPropertyInt("track-list/$index/id")?.toString() ?: continue
+            val language = MPVLib.getPropertyString("track-list/$index/lang")
+            val title = MPVLib.getPropertyString("track-list/$index/title")
+            val codec = MPVLib.getPropertyString("track-list/$index/codec")
+            val selected = MPVLib.getPropertyBoolean("track-list/$index/selected") == true
+            val label = buildString {
+                append(title ?: language?.let(::mpvLanguageName) ?: "Audio")
+                codec?.let { append(" ($it)") }
             }
-            _state.update {
-                it.copy(
-                    audioTracks = audio,
-                    subtitleTracks = subtitles,
-                    subtitlesEnabled = subtitles.any { track -> track.selected }
-                )
+            when (type) {
+                "audio" -> audio += TrackOption(id, label, selected)
+                "sub" -> subtitles += TrackOption(id, label, selected)
             }
+        }
+        _state.update {
+            it.copy(
+                audioTracks = audio,
+                subtitleTracks = subtitles,
+                subtitlesEnabled = subtitles.any { track -> track.selected }
+            )
         }
     }
 
     private fun refreshMediaInfo() {
-        scope.launch {
-            if (released) return@launch
-            val videoCodec = MPVLib.getPropertyString("video-codec")
-            val codedWidth = MPVLib.getPropertyInt("width") ?: 0
-            val codedHeight = MPVLib.getPropertyInt("height") ?: 0
-            // Container rotation metadata (portrait clips are often stored
-            // landscape): swap the axes so the UI sees the display size.
-            val rotation = MPVLib.getPropertyInt("video-params/rotate") ?: 0
-            val rotated = rotation % 180 != 0
-            val displayWidth = if (rotated) codedHeight else codedWidth
-            val displayHeight = if (rotated) codedWidth else codedHeight
-            val audioCodec = MPVLib.getPropertyString("audio-codec-name")
-            val sampleRate = MPVLib.getPropertyInt("audio-params/samplerate") ?: 0
-            val gamma = MPVLib.getPropertyString("video-params/gamma")?.lowercase()
-            val dynamicRange = when {
-                gamma == null -> null
-                gamma == "pq" -> "HDR10"
-                gamma == "hlg" -> "HLG"
-                else -> "SDR"
-            }
-            _state.update {
-                it.copy(
-                    videoCodec = videoCodec?.substringBefore(' '),
-                    videoWidth = displayWidth,
-                    videoHeight = displayHeight,
-                    audioCodec = audioCodec?.uppercase(),
-                    audioSampleRate = sampleRate,
-                    dynamicRange = dynamicRange
-                )
-            }
+        scope.launch { refreshMediaInfoNow() }
+    }
+
+    private fun refreshMediaInfoNow() {
+        if (released) return
+        val videoCodec = MPVLib.getPropertyString("video-codec")
+        val codedWidth = MPVLib.getPropertyInt("width") ?: 0
+        val codedHeight = MPVLib.getPropertyInt("height") ?: 0
+        // Container rotation metadata (portrait clips are often stored
+        // landscape): swap the axes so the UI sees the display size.
+        val rotation = MPVLib.getPropertyInt("video-params/rotate") ?: 0
+        val rotated = rotation % 180 != 0
+        val displayWidth = if (rotated) codedHeight else codedWidth
+        val displayHeight = if (rotated) codedWidth else codedHeight
+        val audioCodec = MPVLib.getPropertyString("audio-codec-name")
+        val sampleRate = MPVLib.getPropertyInt("audio-params/samplerate") ?: 0
+        val gamma = MPVLib.getPropertyString("video-params/gamma")?.lowercase()
+        val dynamicRange = when {
+            gamma == null -> null
+            gamma == "pq" -> "HDR10"
+            gamma == "hlg" -> "HLG"
+            else -> "SDR"
+        }
+        _state.update {
+            it.copy(
+                videoCodec = videoCodec?.substringBefore(' '),
+                videoWidth = displayWidth,
+                videoHeight = displayHeight,
+                audioCodec = audioCodec?.uppercase(),
+                audioSampleRate = sampleRate,
+                dynamicRange = dynamicRange
+            )
         }
     }
 
