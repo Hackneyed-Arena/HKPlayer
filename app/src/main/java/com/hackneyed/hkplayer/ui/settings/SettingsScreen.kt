@@ -32,6 +32,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hackneyed.hkplayer.data.SettingsStore
+import com.hackneyed.hkplayer.data.LibraryPrefs
 import com.hackneyed.hkplayer.ui.components.AboutDialog
 import com.hackneyed.hkplayer.ui.components.HkIconButton
 import com.hackneyed.hkplayer.ui.components.TonalIconCircle
@@ -51,10 +53,12 @@ import com.hackneyed.hkplayer.ui.components.TonalIconCircle
 @Composable
 fun SettingsScreen(
     settingsStore: SettingsStore,
+    libraryPrefs: LibraryPrefs,
     onBack: () -> Unit,
     onOpenHistory: () -> Unit
 ) {
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
+    val hiddenFolders by libraryPrefs.hiddenFolders.collectAsStateWithLifecycle()
     var showAbout by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val subtitleFolderPicker = rememberLauncherForActivityResult(
@@ -374,6 +378,36 @@ fun SettingsScreen(
                                     engineMenu = false
                                 }
                             )
+                        }
+                    }
+                }
+            }
+
+            if (hiddenFolders.isNotEmpty()) {
+                SectionLabel("Library")
+                SettingsCard {
+                    hiddenFolders.entries.sortedBy { it.value.lowercase() }.forEach { (id, name) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = name,
+                                    fontSize = 14.sp,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Hidden from the library",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            TextButton(onClick = { libraryPrefs.unhide(id) }) {
+                                Text("Show", fontSize = 12.sp)
+                            }
                         }
                     }
                 }

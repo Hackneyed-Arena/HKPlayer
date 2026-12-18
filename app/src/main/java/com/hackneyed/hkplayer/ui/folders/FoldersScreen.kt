@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -83,6 +84,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.hackneyed.hkplayer.data.FolderItem
+import com.hackneyed.hkplayer.data.LibraryPrefs
 import com.hackneyed.hkplayer.data.MediaRepository
 import com.hackneyed.hkplayer.data.PlaybackStore
 import com.hackneyed.hkplayer.data.VideoItem
@@ -112,6 +114,7 @@ private enum class FolderSort(val label: String) {
 fun FoldersScreen(
     repository: MediaRepository,
     playbackStore: PlaybackStore,
+    libraryPrefs: LibraryPrefs,
     onOpenFolder: (FolderItem) -> Unit,
     onResumeVideo: (PlaybackStore.Entry) -> Unit,
     onPlayVideo: (VideoItem, Long) -> Unit,
@@ -168,6 +171,11 @@ fun FoldersScreen(
     }
 
     val playbackEntries by playbackStore.entries.collectAsStateWithLifecycle()
+    val hiddenFolders by libraryPrefs.hiddenFolders.collectAsStateWithLifecycle()
+    val shownFolders = remember(folders, hiddenFolders) {
+        folders.filter { it.bucketId !in hiddenFolders }
+    }
+    var folderToHide by remember { mutableStateOf<FolderItem?>(null) }
     // Continue-watching shelf: resumable videos, newest first.
     val resumeEntries = remember(playbackEntries) {
         playbackEntries.values
@@ -186,9 +194,9 @@ fun FoldersScreen(
     val visibleResume = resumeEntries.filter { "${it.uri}@${it.updatedAt}" !in dismissedKeys }
     val showLoading = rememberDelayedLoading(loading)
 
-    val visibleFolders = remember(folders, query, sort) {
-        val filtered = if (query.isBlank()) folders
-        else folders.filter { it.name.contains(query, ignoreCase = true) }
+    val visibleFolders = remember(shownFolders, query, sort) {
+        val filtered = if (query.isBlank()) shownFolders
+        else shownFolders.filter { it.name.contains(query, ignoreCase = true) }
         when (sort) {
             FolderSort.NAME -> filtered.sortedBy { it.name.lowercase() }
             FolderSort.NEWEST -> filtered.sortedByDescending { it.newestDate }
@@ -198,9 +206,9 @@ fun FoldersScreen(
     }
 
     // Search is global: matching video files are listed below matching folders.
-    val matchingVideos = remember(folders, query) {
+    val matchingVideos = remember(shownFolders, query) {
         if (query.isBlank()) emptyList()
-        else folders
+        else shownFolders
             .flatMap { it.videos }
             .filter { it.displayName.contains(query, ignoreCase = true) }
             .sortedByDescending { it.dateAdded }
@@ -219,7 +227,7 @@ fun FoldersScreen(
         // ---- One UI expanded header + compact action bar -----------------
         OneUiHeader(
             title = "Library",
-            subtitle = "${folders.size} folders • ${folders.sumOf { it.videoCount }} videos",
+            subtitle = "${shownFolders.size} folders • ${shownFolders.sumOf { it.videoCount }} videos",
             state = headerState,
             actions = {
                 HkIconButton(
@@ -418,7 +426,8 @@ fun FoldersScreen(
                         FolderRow(
                             folder = folder,
                             isNew = folder.isNew(),
-                            onClick = { onOpenFolder(folder) }
+                            onClick = { onOpenFolder(folder) },
+                            onLongClick = { folderToHide = folder }
                         )
                     }
                     if (matchingVideos.isNotEmpty()) {
@@ -467,6 +476,37 @@ fun FoldersScreen(
         HkBottomNav(selected = HomeTab.FOLDERS, onSelect = onSelectTab)
 
         if (showAbout) AboutDialog { showAbout = false }
+
+        folderToHide?.let { folder ->
+            AlertDialog(
+                onDismissRequest = { folderToHide = null },
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                title = {
+                    Text(
+                        text = "Hide folder?",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                },
+                text = {
+                    Text(
+                        text = "\"${folder.name}\" will be removed from the library. You can restore it in Settings.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        libraryPrefs.hide(folder.bucketId, folder.name)
+                        folderToHide = null
+                    }) { Text("Hide") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { folderToHide = null }) { Text("Cancel") }
+                }
+            )
+        }
     }
 }
 

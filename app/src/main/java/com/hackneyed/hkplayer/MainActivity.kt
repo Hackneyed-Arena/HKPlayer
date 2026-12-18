@@ -60,6 +60,7 @@ import coil.decode.VideoFrameDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.hackneyed.hkplayer.data.MediaRepository
+import com.hackneyed.hkplayer.data.LibraryPrefs
 import com.hackneyed.hkplayer.data.PlaybackHistoryStore
 import com.hackneyed.hkplayer.data.PlaybackQueue
 import com.hackneyed.hkplayer.data.PlaybackStore
@@ -106,6 +107,7 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
     val settingsStore = remember { SettingsStore(context) }
     val streamHistory = remember { StreamHistoryStore(context) }
     val historyStore = remember { PlaybackHistoryStore(context) }
+    val libraryPrefs = remember { LibraryPrefs(context) }
     val imageLoader = remember {
         ImageLoader.Builder(context)
             .components {
@@ -150,6 +152,7 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
                 settingsStore = settingsStore,
                 streamHistory = streamHistory,
                 historyStore = historyStore,
+                libraryPrefs = libraryPrefs,
                 initialVideoUri = initialVideoUri
             )
         }
@@ -163,6 +166,7 @@ fun HKPlayerNavHost(
     settingsStore: SettingsStore,
     streamHistory: StreamHistoryStore,
     historyStore: PlaybackHistoryStore,
+    libraryPrefs: LibraryPrefs,
     initialVideoUri: Uri? = null
 ) {
     val navController = rememberNavController()
@@ -229,6 +233,7 @@ fun HKPlayerNavHost(
             FoldersScreen(
                 repository = repository,
                 playbackStore = playbackStore,
+                libraryPrefs = libraryPrefs,
                 onOpenFolder = { folder ->
                     navController.navigate("folder/${folder.bucketId}?name=${Uri.encode(folder.name)}")
                 },
@@ -248,6 +253,7 @@ fun HKPlayerNavHost(
         composable("settings") {
             SettingsScreen(
                 settingsStore = settingsStore,
+                libraryPrefs = libraryPrefs,
                 onBack = { navController.popBackStack() },
                 onOpenHistory = { navController.navigate("history") }
             )
