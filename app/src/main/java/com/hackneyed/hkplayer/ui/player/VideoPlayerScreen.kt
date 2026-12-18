@@ -115,6 +115,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hackneyed.hkplayer.data.PlaybackHistoryStore
 import com.hackneyed.hkplayer.data.PlaybackStore
 import com.hackneyed.hkplayer.data.SettingsStore
 import com.hackneyed.hkplayer.data.SubtitleMatcher
@@ -142,6 +143,7 @@ fun VideoPlayerScreen(
     initialVideoHeight: Int = 0,
     playbackStore: PlaybackStore,
     settingsStore: SettingsStore,
+    historyStore: PlaybackHistoryStore,
     onBack: () -> Unit,
     onNext: (() -> Unit)? = null
 ) {
@@ -515,6 +517,15 @@ fun VideoPlayerScreen(
             val snapshot = latestState
             if (snapshot.durationMs > 0 && snapshot.positionMs > 0) {
                 val finished = snapshot.positionMs >= snapshot.durationMs - 2_000
+                historyStore.record(
+                    PlaybackHistoryStore.Session(
+                        uri = videoUri.toString(),
+                        title = latestTitle,
+                        playedAt = System.currentTimeMillis(),
+                        positionMs = snapshot.positionMs,
+                        durationMs = snapshot.durationMs
+                    )
+                )
                 playbackStore.save(
                     PlaybackStore.Entry(
                         uri = videoUri.toString(),

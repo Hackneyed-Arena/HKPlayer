@@ -60,6 +60,7 @@ import coil.decode.VideoFrameDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.hackneyed.hkplayer.data.MediaRepository
+import com.hackneyed.hkplayer.data.PlaybackHistoryStore
 import com.hackneyed.hkplayer.data.PlaybackQueue
 import com.hackneyed.hkplayer.data.PlaybackStore
 import com.hackneyed.hkplayer.data.SettingsStore
@@ -74,6 +75,7 @@ import com.hackneyed.hkplayer.ui.components.LocalThumbnailLoader
 import com.hackneyed.hkplayer.ui.components.TonalIconCircle
 import com.hackneyed.hkplayer.ui.folders.FoldersScreen
 import com.hackneyed.hkplayer.ui.foldervideos.FolderVideosScreen
+import com.hackneyed.hkplayer.ui.history.HistoryScreen
 import com.hackneyed.hkplayer.ui.network.NetworkScreen
 import com.hackneyed.hkplayer.ui.player.VideoPlayerScreen
 import com.hackneyed.hkplayer.ui.settings.SettingsScreen
@@ -103,6 +105,7 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
     val playbackStore = remember { PlaybackStore(context) }
     val settingsStore = remember { SettingsStore(context) }
     val streamHistory = remember { StreamHistoryStore(context) }
+    val historyStore = remember { PlaybackHistoryStore(context) }
     val imageLoader = remember {
         ImageLoader.Builder(context)
             .components {
@@ -146,6 +149,7 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
                 playbackStore = playbackStore,
                 settingsStore = settingsStore,
                 streamHistory = streamHistory,
+                historyStore = historyStore,
                 initialVideoUri = initialVideoUri
             )
         }
@@ -158,6 +162,7 @@ fun HKPlayerNavHost(
     playbackStore: PlaybackStore,
     settingsStore: SettingsStore,
     streamHistory: StreamHistoryStore,
+    historyStore: PlaybackHistoryStore,
     initialVideoUri: Uri? = null
 ) {
     val navController = rememberNavController()
@@ -243,6 +248,14 @@ fun HKPlayerNavHost(
         composable("settings") {
             SettingsScreen(
                 settingsStore = settingsStore,
+                onBack = { navController.popBackStack() },
+                onOpenHistory = { navController.navigate("history") }
+            )
+        }
+
+        composable("history") {
+            HistoryScreen(
+                historyStore = historyStore,
                 onBack = { navController.popBackStack() }
             )
         }
@@ -351,6 +364,7 @@ fun HKPlayerNavHost(
                     initialVideoHeight = initialHeight,
                     playbackStore = playbackStore,
                     settingsStore = settingsStore,
+                    historyStore = historyStore,
                     onBack = { navController.popBackStack() },
                     onNext = nextVideo?.let { next ->
                         {
