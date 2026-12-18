@@ -1,7 +1,10 @@
 package com.hackneyed.hkplayer.ui.folders
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,12 +26,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -38,9 +41,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,7 +53,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -58,8 +67,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import com.hackneyed.hkplayer.data.FolderItem
 import com.hackneyed.hkplayer.data.MediaRepository
 import com.hackneyed.hkplayer.data.PlaybackStore
@@ -70,11 +77,12 @@ import com.hackneyed.hkplayer.ui.components.HkBottomNav
 import com.hackneyed.hkplayer.ui.components.HkIconButton
 import com.hackneyed.hkplayer.ui.components.HomeTab
 import com.hackneyed.hkplayer.ui.components.LocalThumbnailLoader
-import com.hackneyed.hkplayer.ui.components.VideoRow
 import com.hackneyed.hkplayer.ui.components.OneUiHeader
+import com.hackneyed.hkplayer.ui.components.VideoRow
 import com.hackneyed.hkplayer.ui.components.nestedScrollConnection
 import com.hackneyed.hkplayer.ui.components.rememberCollapsibleHeaderState
 import com.hackneyed.hkplayer.ui.components.rememberDelayedLoading
+import kotlinx.coroutines.launch
 
 private enum class FolderSort(val label: String) {
     NAME("Name"),
@@ -114,6 +122,10 @@ fun FoldersScreen(
             .filter { it.positionMs > 2_000 && it.durationMs > 0 && it.positionMs < it.durationMs - 3_000 }
             .maxByOrNull { it.updatedAt }
     }
+    // A dismissed strip comes back as soon as that video (or another) plays again.
+    var dismissedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val resumeKey = resumeEntry?.let { "${it.uri}@${it.updatedAt}" }
+    val visibleResume = resumeEntry?.takeIf { resumeKey != dismissedKey }
     val showLoading = rememberDelayedLoading(loading)
 
     val visibleFolders = remember(folders, query, sort) {
@@ -326,10 +338,11 @@ fun FoldersScreen(
         }
 
         // ---- Mini resume strip -------------------------------------------
-        if (resumeEntry != null) {
+        if (visibleResume != null) {
             MiniResumeStrip(
-                entry = resumeEntry,
-                onClick = { onResumeVideo(resumeEntry) }
+                entry = visibleResume,
+                onClick = { onResumeVideo(visibleResume) },
+                onDismiss = { dismissedKey = resumeKey }
             )
         }
 
@@ -339,9 +352,15 @@ fun FoldersScreen(
 }
 
 @Composable
-private fun MiniResumeStrip(entry: PlaybackStore.Entry, onClick: () -> Unit) {
+private fun MiniResumeStrip(
+    entry: PlaybackStore.Entry,
+    onClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
     val context = LocalContext.current
     val interaction = remember { MutableInteractionSource() }
+    val scope = rememberCoroutineScope()
+    var offsetY by remember(entry.uri) { mutableFloatStateOf(0f) }
     val thumbRequest = remember(entry.uri) {
         ImageRequest.Builder(context)
             .data(entry.uri)
@@ -354,9 +373,39 @@ private fun MiniResumeStrip(entry: PlaybackStore.Entry, onClick: () -> Unit) {
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = 8.dp)
+            .graphicsLayer {
+                translationY = offsetY
+                alpha = 1f - (offsetY / 400f).coerceIn(0f, 1f)
+            }
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .pointerInput(entry.uri) {
+                detectVerticalDragGestures(
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        offsetY = (offsetY + dragAmount).coerceAtLeast(0f)
+                    },
+                    onDragEnd = {
+                        if (offsetY > 48.dp.toPx()) {
+                            onDismiss()
+                        } else {
+                            scope.launch {
+                                animate(offsetY, 0f, animationSpec = tween(160)) { value, _ ->
+                                    offsetY = value
+                                }
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        scope.launch {
+                            animate(offsetY, 0f, animationSpec = tween(160)) { value, _ ->
+                                offsetY = value
+                            }
+                        }
+                    }
+                )
+            }
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
