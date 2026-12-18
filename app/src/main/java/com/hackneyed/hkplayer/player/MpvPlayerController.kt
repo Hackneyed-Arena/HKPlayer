@@ -286,6 +286,13 @@ class MpvPlayerController(
         if (!released) MPVLib.setPropertyBoolean("mute", muted)
     }
 
+    override fun stepFrame(forward: Boolean) {
+        if (released) return
+        // frame-step pauses playback on its own; frame-back-step needs a pause.
+        if (!forward) MPVLib.setPropertyBoolean("pause", true)
+        MPVLib.command(arrayOf(if (forward) "frame-step" else "frame-back-step"))
+    }
+
     override fun setSubtitleDelay(delayMs: Long) {
         if (!released) MPVLib.setPropertyDouble("sub-delay", delayMs / 1000.0)
     }

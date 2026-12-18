@@ -224,6 +224,13 @@ class ExoPlayerController(
         player.volume = if (muted) 0f else 1f
     }
 
+    override fun stepFrame(forward: Boolean) {
+        player.pause()
+        val frameRate = player.videoFormat?.frameRate?.takeIf { it > 0f } ?: 30f
+        val frameMs = (1000f / frameRate).toLong().coerceAtLeast(8L)
+        seekTo(player.currentPosition + if (forward) frameMs else -frameMs)
+    }
+
     override fun setVolumeBoost(boost: Float) {
         val enhancer = loudnessEnhancer ?: return
         runCatching {

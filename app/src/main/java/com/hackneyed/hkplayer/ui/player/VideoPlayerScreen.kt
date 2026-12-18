@@ -22,6 +22,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -82,9 +86,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -92,6 +99,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -165,6 +173,11 @@ fun VideoPlayerScreen(
     }
 
     var hudVisible by remember { mutableStateOf(true) }
+    // Pinch-to-zoom / two-finger pan over the video.
+    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
+    var panX by rememberSaveable { mutableFloatStateOf(0f) }
+    var panY by rememberSaveable { mutableFloatStateOf(0f) }
+    val multiTouch = remember { mutableStateOf(false) }
     // Read only inside the auto-hide coroutine, so scrubbing does not
     // recompose the whole screen on every pointer move.
     val lastInteraction = remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -364,6 +377,18 @@ fun VideoPlayerScreen(
                 true
             }
 
+            androidx.compose.ui.input.key.Key.Comma -> {
+                guarded { controller.stepFrame(forward = false) }
+                revealHud()
+                true
+            }
+
+            androidx.compose.ui.input.key.Key.Period -> {
+                guarded { controller.stepFrame(forward = true) }
+                revealHud()
+                true
+            }
+
             else -> false
         }
     }
@@ -403,11 +428,28 @@ fun VideoPlayerScreen(
         if (state.positionMs >= b) controller.seekTo(a)
     }
 
+    val pinchModifier = Modifier.pinchToZoom(
+        enabled = appSettings.playerGestures,
+        onTransform = { zoomChange, panChange ->
+            val next = (zoom * zoomChange).coerceIn(1f, 5f)
+            zoom = next
+            if (next <= 1.001f) {
+                panX = 0f
+                panY = 0f
+            } else {
+                panX += panChange.x
+                panY += panChange.y
+            }
+        },
+        onMultiTouch = { multiTouch.value = it }
+    )
+
     val gestureModifier = playerGestureModifier(
         controller = controller,
         state = state,
         activity = activity,
         locked = locked,
+        multiTouch = multiTouch,
         doubleTapSeek = appSettings.doubleTapSeek,
         holdToSpeed = appSettings.holdToSpeed,
         onTap = { toggleHud() },
@@ -571,7 +613,16 @@ fun VideoPlayerScreen(
                 ResizeMode.FILL -> Modifier.fillMaxSize()
                 ResizeMode.SIXTEEN_NINE -> Modifier.fillMaxSize()
             }
-            Box(modifier = viewportModifier) {
+            Box(
+                modifier = viewportModifier
+                    .clipToBounds()
+                    .graphicsLayer {
+                        scaleX = zoom
+                        scaleY = zoom
+                        translationX = panX
+                        translationY = panY
+                    }
+            ) {
                 controller.VideoSurface(Modifier.fillMaxSize())
             }
         }
@@ -585,6 +636,7 @@ fun VideoPlayerScreen(
                     interactionSource = tapInteraction,
                     indication = null
                 ) { toggleHud() }
+                .then(pinchModifier)
                 .then(if (appSettings.playerGestures) gestureModifier else Modifier)
         )
 
@@ -621,6 +673,7 @@ fun VideoPlayerScreen(
                         interactionSource = scrimInteraction,
                         indication = null
                     ) { toggleHud() }
+                    .then(pinchModifier)
                     .then(if (appSettings.playerGestures) gestureModifier else Modifier),
                 contentAlignment = Alignment.Center
             ) {
@@ -755,6 +808,29 @@ fun VideoPlayerScreen(
                             }
                         )
                         DropdownMenuItem(
+                            text = { Text("Previous frame") },
+                            onClick = {
+                                overflowOpen = false
+                                guarded { controller.stepFrame(forward = false) }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Next frame") },
+                            onClick = {
+                                overflowOpen = false
+                                guarded { controller.stepFrame(forward = true) }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Reset zoom & pan") },
+                            onClick = {
+                                overflowOpen = false
+                                zoom = 1f
+                                panX = 0f
+                                panY = 0f
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("Subtitle file…") },
                             onClick = {
                                 overflowOpen = false
@@ -849,7 +925,13 @@ fun VideoPlayerScreen(
                         )
                     }
                 },
-                onRotate = { toggleOrientation() }
+                onRotate = { toggleOrientation() },
+                zoom = zoom,
+                onResetZoom = {
+                    zoom = 1f
+                    panX = 0f
+                    panY = 0f
+                }
             )
         }
 
@@ -1011,7 +1093,9 @@ private fun BottomControls(
     onSpeedCycle: () -> Unit,
     onPictureInPicture: () -> Unit,
     onCycleAspect: () -> Unit,
-    onRotate: () -> Unit
+    onRotate: () -> Unit,
+    zoom: Float,
+    onResetZoom: () -> Unit
 ) {
     var dragging by remember { mutableStateOf(false) }
     var dragValue by remember { mutableFloatStateOf(0f) }
@@ -1182,6 +1266,23 @@ private fun BottomControls(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                if (zoom > 1.001f) {
+                    val zoomInteraction = remember { MutableInteractionSource() }
+                    Text(
+                        text = "${(zoom * 10).roundToInt() / 10f}x",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = zoomInteraction,
+                                indication = null,
+                                onClick = onResetZoom
+                            )
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                }
                 val speedLabel = SpeedLabels.getOrNull(
                     SpeedValues.indexOfFirst { kotlin.math.abs(it - state.speed) < 0.01f }
                 ) ?: "1.0x"
@@ -1400,8 +1501,43 @@ private fun videoPipAspect(width: Int, height: Int): Rational {
 }
 
 // ---------------------------------------------------------------------------
-// Swipe gestures: brightness (left), volume (right), seek (horizontal)
+// Pinch-to-zoom: only reacts to two-finger gestures, so the single-finger
+// brightness / volume / seek gestures keep working untouched.
 // ---------------------------------------------------------------------------
+
+private fun Modifier.pinchToZoom(
+    enabled: Boolean,
+    onTransform: (zoom: Float, pan: Offset) -> Unit,
+    onMultiTouch: (Boolean) -> Unit
+): Modifier = if (!enabled) {
+    this
+} else {
+    pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            var wasMultiTouch = false
+            do {
+                val event = awaitPointerEvent()
+                if (event.changes.count { it.pressed } >= 2) {
+                    if (!wasMultiTouch) {
+                        wasMultiTouch = true
+                        onMultiTouch(true)
+                    }
+                    val zoom = event.calculateZoom()
+                    val pan = event.calculatePan()
+                    if (zoom != 1f || pan != Offset.Zero) {
+                        onTransform(zoom, pan)
+                        event.changes.forEach { change ->
+                            if (change.positionChanged()) change.consume()
+                        }
+                    }
+                }
+            } while (event.changes.any { it.pressed })
+            if (wasMultiTouch) onMultiTouch(false)
+        }
+    }
+}
+
 
 private enum class DragMode { BRIGHTNESS, VOLUME, SEEK }
 
@@ -1411,12 +1547,17 @@ internal data class GestureIndicator(
     val subText: String? = null
 )
 
+// ---------------------------------------------------------------------------
+// Swipe gestures: brightness (left), volume (right), seek (horizontal)
+// ---------------------------------------------------------------------------
+
 @Composable
 private fun playerGestureModifier(
     controller: PlayerController,
     state: PlayerState,
     activity: Activity?,
     locked: Boolean,
+    multiTouch: androidx.compose.runtime.State<Boolean>,
     doubleTapSeek: Boolean,
     holdToSpeed: Boolean,
     onTap: () -> Unit,
@@ -1430,6 +1571,7 @@ private fun playerGestureModifier(
     }
     val latestState by rememberUpdatedState(state)
     val latestLocked by rememberUpdatedState(locked)
+    val latestMultiTouch by rememberUpdatedState(multiTouch)
     val latestIndicator by rememberUpdatedState(onIndicator)
 
     val latestOnTap by rememberUpdatedState(onTap)
@@ -1486,7 +1628,7 @@ private fun playerGestureModifier(
 
             detectDragGestures(
                 onDragStart = { position ->
-                    if (!latestLocked) {
+                    if (!latestLocked && !latestMultiTouch.value) {
                         mode = null
                         totalX = 0f
                         totalY = 0f
@@ -1500,7 +1642,7 @@ private fun playerGestureModifier(
                     }
                 },
                 onDrag = { change, amount ->
-                    if (latestLocked) return@detectDragGestures
+                    if (latestLocked || latestMultiTouch.value) return@detectDragGestures
                     change.consume()
                     totalX += amount.x
                     totalY += amount.y

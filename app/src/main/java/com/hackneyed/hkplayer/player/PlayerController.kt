@@ -60,6 +60,9 @@ interface PlayerController {
     /** Mute or unmute output without losing the volume level. */
     fun setMuted(muted: Boolean) {}
 
+    /** Pause and move exactly one frame forward or backward. */
+    fun stepFrame(forward: Boolean) {}
+
     /** Select an audio track by [TrackOption.id], or null for the default. */
     fun selectAudioTrack(id: String?)
 

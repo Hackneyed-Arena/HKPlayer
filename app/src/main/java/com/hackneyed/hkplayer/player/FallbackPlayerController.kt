@@ -154,6 +154,9 @@ class FallbackPlayerController(
 
     override fun setMuted(muted: Boolean) = activeController.value?.setMuted(muted) ?: Unit
 
+    override fun stepFrame(forward: Boolean) =
+        activeController.value?.stepFrame(forward) ?: Unit
+
     override fun setResizeMode(mode: ResizeMode) {
         activeController.value?.setResizeMode(mode)
         _state.update { it.copy(resizeMode = mode) }
