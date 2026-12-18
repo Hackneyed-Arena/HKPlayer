@@ -63,12 +63,14 @@ import androidx.compose.ui.platform.LocalContext
 import com.hackneyed.hkplayer.data.FolderItem
 import com.hackneyed.hkplayer.data.MediaRepository
 import com.hackneyed.hkplayer.data.PlaybackStore
+import com.hackneyed.hkplayer.data.VideoItem
 import com.hackneyed.hkplayer.data.formatDuration
 import com.hackneyed.hkplayer.ui.components.FolderRow
 import com.hackneyed.hkplayer.ui.components.HkBottomNav
 import com.hackneyed.hkplayer.ui.components.HkIconButton
 import com.hackneyed.hkplayer.ui.components.HomeTab
 import com.hackneyed.hkplayer.ui.components.LocalThumbnailLoader
+import com.hackneyed.hkplayer.ui.components.VideoRow
 import com.hackneyed.hkplayer.ui.components.OneUiHeader
 import com.hackneyed.hkplayer.ui.components.nestedScrollConnection
 import com.hackneyed.hkplayer.ui.components.rememberCollapsibleHeaderState
@@ -87,6 +89,7 @@ fun FoldersScreen(
     playbackStore: PlaybackStore,
     onOpenFolder: (FolderItem) -> Unit,
     onResumeVideo: (PlaybackStore.Entry) -> Unit,
+    onPlayVideo: (VideoItem, Long) -> Unit,
     onSelectTab: (HomeTab) -> Unit
 ) {
     var folders by remember { mutableStateOf<List<FolderItem>>(emptyList()) }
@@ -122,6 +125,15 @@ fun FoldersScreen(
             FolderSort.SIZE -> filtered.sortedByDescending { it.totalSize }
             FolderSort.VIDEO_COUNT -> filtered.sortedByDescending { it.videoCount }
         }
+    }
+
+    // Search is global: matching video files are listed below matching folders.
+    val matchingVideos = remember(folders, query) {
+        if (query.isBlank()) emptyList()
+        else folders
+            .flatMap { it.videos }
+            .filter { it.displayName.contains(query, ignoreCase = true) }
+            .sortedByDescending { it.dateAdded }
     }
 
     val headerState = rememberCollapsibleHeaderState()
@@ -232,7 +244,7 @@ fun FoldersScreen(
                 decorationBox = { inner ->
                     if (query.isEmpty()) {
                         Text(
-                            "Search folders",
+                            "Search folders & videos",
                             fontSize = 16.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -250,7 +262,7 @@ fun FoldersScreen(
                     color = MaterialTheme.colorScheme.primary
                 )
 
-                !loading && visibleFolders.isEmpty() -> Column(
+                !loading && visibleFolders.isEmpty() && matchingVideos.isEmpty() -> Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -263,7 +275,7 @@ fun FoldersScreen(
                     )
                     Text(
                         text = if (query.isBlank()) "No videos found on this device"
-                        else "No folders match \"$query\"",
+                        else "No folders or videos match \"$query\"",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -277,12 +289,37 @@ fun FoldersScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    items(visibleFolders, key = { it.bucketId }) { folder ->
+                    items(visibleFolders, key = { "f${it.bucketId}" }) { folder ->
                         FolderRow(
                             folder = folder,
                             isNew = folder.isNew(),
                             onClick = { onOpenFolder(folder) }
                         )
+                    }
+                    if (matchingVideos.isNotEmpty()) {
+                        item(key = "videos-header") {
+                            Text(
+                                text = "Videos",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 1.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(
+                                    start = 10.dp,
+                                    top = 10.dp,
+                                    bottom = 4.dp
+                                )
+                            )
+                        }
+                        items(matchingVideos, key = { "v${it.id}" }) { video ->
+                            val entry = playbackEntries[video.uri.toString()]
+                            VideoRow(
+                                video = video,
+                                watchedFraction = entry?.fraction ?: 0f,
+                                onClick = { onPlayVideo(video, entry?.positionMs ?: 0L) },
+                                onMenuClick = { onPlayVideo(video, entry?.positionMs ?: 0L) }
+                            )
+                        }
                     }
                 }
             }

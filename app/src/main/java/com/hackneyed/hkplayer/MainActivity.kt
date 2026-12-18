@@ -168,6 +168,7 @@ fun HKPlayerNavHost(repository: MediaRepository, playbackStore: PlaybackStore) {
                         "&w=${entry.width}&h=${entry.height}"
                     navController.navigate(route)
                 },
+                onPlayVideo = { video, startMs -> openPlayer(video, startMs) },
                 onSelectTab = ::openTab
             )
         }
