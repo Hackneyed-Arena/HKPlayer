@@ -25,10 +25,6 @@ object PlaybackStyle {
     @Volatile
     var audioDelayMs: Long = 0L
 
-    /** Linear gain applied on top of the normal volume: 1f = 100%, 2f = 200%. */
-    @Volatile
-    var volumeBoost: Float = 1f
-
     /** Even out loud dialogue and quiet whispers (libmpv only). */
     @Volatile
     var dialogueNormalization: Boolean = false

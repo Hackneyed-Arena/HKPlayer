@@ -102,8 +102,7 @@ class ExoPlayerController(
         player.addListener(listener)
         runCatching {
             LoudnessEnhancer(player.audioSessionId).apply {
-                setTargetGain(boostMillibels(PlaybackStyle.volumeBoost))
-                enabled = PlaybackStyle.volumeBoost > 1.001f
+                enabled = false
                 loudnessEnhancer = this
             }
         }

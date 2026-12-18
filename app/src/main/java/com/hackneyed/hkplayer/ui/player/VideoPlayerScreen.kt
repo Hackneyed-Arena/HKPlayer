@@ -119,10 +119,12 @@ import com.hackneyed.hkplayer.data.PlaybackHistoryStore
 import com.hackneyed.hkplayer.data.PlaybackStore
 import com.hackneyed.hkplayer.data.SettingsStore
 import com.hackneyed.hkplayer.data.SubtitleMatcher
+import com.hackneyed.hkplayer.data.EnginePreference
 import com.hackneyed.hkplayer.data.formatDuration
 import com.hackneyed.hkplayer.playback.AudioOnlyBridge
 import com.hackneyed.hkplayer.playback.PlaybackService
 import com.hackneyed.hkplayer.player.FallbackPlayerController
+import com.hackneyed.hkplayer.player.MpvEngine
 import com.hackneyed.hkplayer.player.PlayerController
 import com.hackneyed.hkplayer.player.PlayerState
 import com.hackneyed.hkplayer.player.ResizeMode
@@ -130,6 +132,8 @@ import com.hackneyed.hkplayer.player.TrackOption
 import com.hackneyed.hkplayer.ui.components.HkIconButton
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 private val SpeedValues = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 private val SpeedLabels = listOf("0.75x", "1.0x", "1.25x", "1.5x", "2.0x")
@@ -150,13 +154,34 @@ fun VideoPlayerScreen(
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
-    val controller: PlayerController = remember(videoUri) {
-        FallbackPlayerController(
-            context,
-            videoUri,
-            startMs,
-            preferredEngine = settingsStore.settings.value.enginePreference
-        )
+    // Creating an mpv player opens the media through MediaProvider, which can
+    // block for seconds: never do it on the main thread (it caused an ANR).
+    val preferredEngine = remember { settingsStore.settings.value.enginePreference }
+    var controllerOrNull by remember(videoUri) { mutableStateOf<PlayerController?>(null) }
+    LaunchedEffect(videoUri) {
+        val created = if (preferredEngine == EnginePreference.MPV) {
+            withContext(MpvEngine.dispatcher) {
+                FallbackPlayerController(context, videoUri, startMs, preferredEngine)
+            }
+        } else {
+            FallbackPlayerController(context, videoUri, startMs, preferredEngine)
+        }
+        if (isActive) controllerOrNull = created else created.release()
+    }
+    val controller = controllerOrNull
+    if (controller == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(
+                color = MaterialTheme.colorScheme.primary,
+                strokeWidth = 3.dp
+            )
+        }
+        return
     }
     val state by controller.state.collectAsStateWithLifecycle()
     val appSettings by settingsStore.settings.collectAsStateWithLifecycle()
@@ -165,7 +190,6 @@ fun VideoPlayerScreen(
     LaunchedEffect(controller) {
         controller.setSubtitleDelay(appSettings.subtitleDelayMs)
         controller.setAudioDelay(appSettings.audioDelayMs)
-        controller.setVolumeBoost(appSettings.volumeBoost)
         controller.setDialogueNormalization(appSettings.dialogueNormalization)
     }
 
@@ -329,18 +353,36 @@ fun VideoPlayerScreen(
     val audioManager = remember(context) {
         context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     }
+    // 0..1 maps to the system media volume; 1..2 is extra gain (volume boost).
+    var appVolume by remember {
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        mutableFloatStateOf(
+            if (max > 0) {
+                audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max
+            } else {
+                1f
+            }
+        )
+    }
+    val volumeRange = if (appSettings.volumeBoostEnabled) 2f else 1f
+    fun applyVolume(target: Float) {
+        val clamped = target.coerceIn(0f, volumeRange)
+        appVolume = clamped
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        audioManager.setStreamVolume(
+            AudioManager.STREAM_MUSIC,
+            (clamped.coerceAtMost(1f) * max).roundToInt().coerceIn(0, max),
+            0
+        )
+        controller.setVolumeBoost(clamped.coerceAtLeast(1f))
+    }
+    fun changeVolume(delta: Float) {
+        applyVolume(appVolume + delta)
+        showToast("Volume ${(appVolume * 100).roundToInt()}%")
+    }
     var muted by remember { mutableStateOf(false) }
     val keyboardFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { keyboardFocus.requestFocus() }
-    fun adjustVolume(direction: Int) {
-        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-        audioManager.setStreamVolume(
-            AudioManager.STREAM_MUSIC,
-            (current + direction).coerceIn(0, max),
-            0
-        )
-    }
     fun handleKey(event: androidx.compose.ui.input.key.KeyEvent): Boolean {
         if (event.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return false
         return when (event.key) {
@@ -361,12 +403,22 @@ fun VideoPlayerScreen(
             }
 
             androidx.compose.ui.input.key.Key.DirectionUp -> {
-                adjustVolume(1)
+                changeVolume(0.1f)
                 true
             }
 
             androidx.compose.ui.input.key.Key.DirectionDown -> {
-                adjustVolume(-1)
+                changeVolume(-0.1f)
+                true
+            }
+
+            androidx.compose.ui.input.key.Key.VolumeUp -> {
+                changeVolume(0.1f)
+                true
+            }
+
+            androidx.compose.ui.input.key.Key.VolumeDown -> {
+                changeVolume(-0.1f)
                 true
             }
 
@@ -457,6 +509,9 @@ fun VideoPlayerScreen(
         activity = activity,
         locked = locked,
         multiTouch = multiTouch,
+        volumeRange = volumeRange,
+        currentVolume = { appVolume },
+        onVolumeChange = { applyVolume(it) },
         doubleTapSeek = appSettings.doubleTapSeek,
         holdToSpeed = appSettings.holdToSpeed,
         onTap = { toggleHud() },
@@ -1652,6 +1707,9 @@ private fun playerGestureModifier(
     activity: Activity?,
     locked: Boolean,
     multiTouch: androidx.compose.runtime.State<Boolean>,
+    volumeRange: Float,
+    currentVolume: () -> Float,
+    onVolumeChange: (Float) -> Unit,
     doubleTapSeek: Boolean,
     holdToSpeed: Boolean,
     onTap: () -> Unit,
@@ -1659,14 +1717,12 @@ private fun playerGestureModifier(
     onSpeedBoost: (Boolean) -> Unit,
     onIndicator: (GestureIndicator?) -> Unit
 ): Modifier {
-    val context = LocalContext.current
-    val audioManager = remember(context) {
-        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-    }
     val latestState by rememberUpdatedState(state)
     val latestLocked by rememberUpdatedState(locked)
     val latestMultiTouch by rememberUpdatedState(multiTouch)
     val latestIndicator by rememberUpdatedState(onIndicator)
+    val latestCurrentVolume by rememberUpdatedState(currentVolume)
+    val latestOnVolumeChange by rememberUpdatedState(onVolumeChange)
 
     val latestOnTap by rememberUpdatedState(onTap)
     val latestDoubleTap by rememberUpdatedState(onDoubleTapSeek)
@@ -1674,7 +1730,7 @@ private fun playerGestureModifier(
     val seekOnDoubleTap by rememberUpdatedState(doubleTapSeek)
     val boostOnHold by rememberUpdatedState(holdToSpeed)
 
-    return remember(controller, activity, audioManager, doubleTapSeek, holdToSpeed) {
+    return remember(controller, activity, doubleTapSeek, holdToSpeed, volumeRange) {
         Modifier
             .pointerInput(controller, seekOnDoubleTap, boostOnHold) {
                 when {
@@ -1708,8 +1764,7 @@ private fun playerGestureModifier(
             var totalY = 0f
             var startX = 0f
             var startBrightness = 0.5f
-            var startVolume = 0
-            var maxVolume = 1
+            var startVolume = 1f
             var seekStartMs = 0L
             var seekTargetMs = 0L
 
@@ -1729,8 +1784,7 @@ private fun playerGestureModifier(
                         startX = position.x
                         startBrightness = activity?.window?.attributes?.screenBrightness
                             ?.takeIf { it >= 0f } ?: 0.5f
-                        maxVolume = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                        startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        startVolume = latestCurrentVolume()
                         seekStartMs = latestState.positionMs
                         seekTargetMs = seekStartMs
                     }
@@ -1766,15 +1820,17 @@ private fun playerGestureModifier(
                         }
 
                         DragMode.VOLUME -> {
-                            val delta = -(totalY / size.height) * maxVolume
-                            val index = (startVolume + delta).roundToInt()
-                                .coerceIn(0, maxVolume)
-                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
+                            val target = (startVolume - totalY / size.height * volumeRange)
+                                .coerceIn(0f, volumeRange)
+                            latestOnVolumeChange(target)
                             latestIndicator(
                                 GestureIndicator(
-                                    icon = if (index == 0) Icons.AutoMirrored.Rounded.VolumeOff
-                                    else Icons.AutoMirrored.Rounded.VolumeUp,
-                                    text = "${index * 100 / maxVolume}%"
+                                    icon = if (target <= 0.001f) {
+                                        Icons.AutoMirrored.Rounded.VolumeOff
+                                    } else {
+                                        Icons.AutoMirrored.Rounded.VolumeUp
+                                    },
+                                    text = "${(target * 100).roundToInt()}%"
                                 )
                             )
                         }

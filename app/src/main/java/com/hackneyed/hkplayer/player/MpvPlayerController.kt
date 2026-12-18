@@ -88,6 +88,7 @@ class MpvPlayerController(
         appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var resumeOnFocusGain = false
     private var ducked = false
+    private var baseVolumePercent = 100.0
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (released) return@OnAudioFocusChangeListener
         when (change) {
@@ -103,13 +104,13 @@ class MpvPlayerController(
 
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 ducked = true
-                MPVLib.setPropertyDouble("volume", PlaybackStyle.volumeBoost * 100.0 * 0.3)
+                MPVLib.setPropertyDouble("volume", baseVolumePercent * 0.3)
             }
 
             AudioManager.AUDIOFOCUS_GAIN -> {
                 if (ducked) {
                     ducked = false
-                    MPVLib.setPropertyDouble("volume", PlaybackStyle.volumeBoost * 100.0)
+                    MPVLib.setPropertyDouble("volume", baseVolumePercent)
                 }
                 if (resumeOnFocusGain) {
                     resumeOnFocusGain = false
@@ -209,7 +210,7 @@ class MpvPlayerController(
         MPVLib.setOptionString("audio-delay", (PlaybackStyle.audioDelayMs / 1000.0).toString())
         // Allow boosting past the normal 100% up to 200%.
         MPVLib.setOptionString("volume-max", "200")
-        MPVLib.setOptionString("volume", (PlaybackStyle.volumeBoost * 100).toInt().toString())
+        MPVLib.setOptionString("volume", "100")
         // Software Dolby decoding + FUSE-backed reads need a little slack to
         // avoid audio underruns.
         MPVLib.setOptionString("audio-buffer", "0.5")
@@ -388,7 +389,10 @@ class MpvPlayerController(
     }
 
     override fun setVolumeBoost(boost: Float) {
-        if (!released) MPVLib.setPropertyDouble("volume", boost.coerceIn(1f, 2f) * 100.0)
+        baseVolumePercent = boost.coerceIn(1f, 2f) * 100.0
+        if (!released && !ducked) {
+            MPVLib.setPropertyDouble("volume", baseVolumePercent)
+        }
     }
 
     override fun setDialogueNormalization(enabled: Boolean) {

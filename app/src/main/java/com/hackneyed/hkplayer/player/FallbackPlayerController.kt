@@ -46,7 +46,7 @@ class FallbackPlayerController(
     // Tuning survives the ExoPlayer -> mpv handover.
     private var subtitleDelayMs = PlaybackStyle.subtitleDelayMs
     private var audioDelayMs = PlaybackStyle.audioDelayMs
-    private var volumeBoost = PlaybackStyle.volumeBoost
+    private var volumeBoost = 1f
     private var dialogueNormalization = PlaybackStyle.dialogueNormalization
 
     init {
