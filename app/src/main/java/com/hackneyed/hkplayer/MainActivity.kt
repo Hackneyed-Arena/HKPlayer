@@ -342,7 +342,8 @@ fun HKPlayerNavHost(
                     val uri = Uri.parse(url)
                     openUri(
                         uri = uri,
-                        title = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { url } ?: url
+                        title = uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { url } ?: url,
+                        startMs = playbackStore.resumePosition(url)
                     )
                 },
                 onSelectTab = ::openTab

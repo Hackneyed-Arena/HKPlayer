@@ -20,6 +20,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -146,88 +148,138 @@ fun NetworkScreen(
             }
         }
 
-        // ---- Recent streams ---------------------------------------------
-        if (streams.isNotEmpty()) {
-            Text(
-                text = "Recent",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 22.dp, top = 16.dp, bottom = 4.dp)
+        // ---- Bookmarks + recent streams ---------------------------------
+        val bookmarks by history.bookmarks.collectAsStateWithLifecycle()
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                horizontal = 12.dp,
+                vertical = 4.dp
             )
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    horizontal = 12.dp,
-                    vertical = 4.dp
-                )
-            ) {
-                items(streams, key = { it }) { stream ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        TonalIconCircle(icon = Icons.Rounded.Wifi, size = 36.dp, iconSize = 18.dp)
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stream.substringAfterLast('/').ifBlank { stream },
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = stream,
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        HkIconButton(
-                            icon = Icons.Rounded.PlayArrow,
-                            contentDescription = "Play stream",
-                            onClick = { play(stream) },
-                            size = 32.dp,
-                            iconSize = 18.dp
-                        )
-                        HkIconButton(
-                            icon = Icons.Rounded.Delete,
-                            contentDescription = "Remove stream",
-                            onClick = { history.remove(stream) },
-                            size = 32.dp,
-                            iconSize = 18.dp,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+        ) {
+            if (bookmarks.isNotEmpty()) {
+                item(key = "bookmarks-header") { StreamSectionHeader("Bookmarks") }
+                items(bookmarks, key = { "b$it" }) { stream ->
+                    StreamRow(
+                        stream = stream,
+                        bookmarked = true,
+                        onPlay = { play(stream) },
+                        onRemove = null,
+                        onToggleBookmark = { history.toggleBookmark(stream) }
+                    )
                 }
             }
-        } else {
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TonalIconCircle(
-                        icon = Icons.Rounded.Wifi,
-                        size = 64.dp,
-                        iconSize = 30.dp
+            if (streams.isNotEmpty()) {
+                item(key = "recent-header") { StreamSectionHeader("Recent") }
+                items(streams, key = { "r$it" }) { stream ->
+                    StreamRow(
+                        stream = stream,
+                        bookmarked = bookmarks.contains(stream),
+                        onPlay = { play(stream) },
+                        onRemove = { history.remove(stream) },
+                        onToggleBookmark = { history.toggleBookmark(stream) }
                     )
-                    Text(
-                        text = "Paste a stream URL to start",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                }
+            }
+            if (bookmarks.isEmpty() && streams.isEmpty()) {
+                item(key = "empty") {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 60.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TonalIconCircle(
+                            icon = Icons.Rounded.Wifi,
+                            size = 64.dp,
+                            iconSize = 30.dp
+                        )
+                        Text(
+                            text = "Paste a stream URL to start",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
 
         HkBottomNav(selected = HomeTab.NETWORK, onSelect = onSelectTab)
+    }
+}
+
+@Composable
+private fun StreamSectionHeader(text: String) {
+    Text(
+        text = text,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 1.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 10.dp, top = 12.dp, bottom = 4.dp)
+    )
+}
+
+@Composable
+private fun StreamRow(
+    stream: String,
+    bookmarked: Boolean,
+    onPlay: () -> Unit,
+    onRemove: (() -> Unit)?,
+    onToggleBookmark: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        TonalIconCircle(icon = Icons.Rounded.Wifi, size = 36.dp, iconSize = 18.dp)
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stream.substringAfterLast('/').ifBlank { stream },
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stream,
+                fontSize = 10.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        HkIconButton(
+            icon = if (bookmarked) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+            contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark stream",
+            onClick = onToggleBookmark,
+            size = 32.dp,
+            iconSize = 18.dp,
+            tint = if (bookmarked) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        HkIconButton(
+            icon = Icons.Rounded.PlayArrow,
+            contentDescription = "Play stream",
+            onClick = onPlay,
+            size = 32.dp,
+            iconSize = 18.dp
+        )
+        if (onRemove != null) {
+            HkIconButton(
+                icon = Icons.Rounded.Delete,
+                contentDescription = "Remove stream",
+                onClick = onRemove,
+                size = 32.dp,
+                iconSize = 18.dp,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }

@@ -14,6 +14,9 @@ class StreamHistoryStore(context: Context) {
     private val _streams = MutableStateFlow(load())
     val streams: StateFlow<List<String>> = _streams.asStateFlow()
 
+    private val _bookmarks = MutableStateFlow(loadBookmarks())
+    val bookmarks: StateFlow<List<String>> = _bookmarks.asStateFlow()
+
     fun add(url: String) {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return
@@ -22,6 +25,20 @@ class StreamHistoryStore(context: Context) {
 
     fun remove(url: String) {
         persist(_streams.value - url)
+    }
+
+    fun isBookmarked(url: String): Boolean = _bookmarks.value.contains(url)
+
+    fun toggleBookmark(url: String) {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return
+        val next = if (_bookmarks.value.contains(trimmed)) {
+            _bookmarks.value - trimmed
+        } else {
+            (listOf(trimmed) + _bookmarks.value).take(MAX_ENTRIES)
+        }
+        prefs.edit().putString(KEY_BOOKMARKS, next.joinToString("\n")).apply()
+        _bookmarks.value = next
     }
 
     private fun persist(list: List<String>) {
@@ -35,9 +52,16 @@ class StreamHistoryStore(context: Context) {
             ?.filter { it.isNotBlank() }
             ?: emptyList()
 
+    private fun loadBookmarks(): List<String> =
+        prefs.getString(KEY_BOOKMARKS, null)
+            ?.split('\n')
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
+
     private companion object {
         const val PREFS_NAME = "hk_player_streams"
         const val KEY_STREAMS = "recent_streams"
+        const val KEY_BOOKMARKS = "bookmarked_streams"
         const val MAX_ENTRIES = 20
     }
 }

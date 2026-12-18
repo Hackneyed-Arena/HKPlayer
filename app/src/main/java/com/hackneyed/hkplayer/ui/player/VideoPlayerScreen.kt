@@ -134,6 +134,7 @@ import kotlinx.coroutines.delay
 private val SpeedValues = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 private val SpeedLabels = listOf("0.75x", "1.0x", "1.25x", "1.5x", "2.0x")
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VideoPlayerScreen(
     videoUri: Uri,
@@ -191,6 +192,7 @@ fun VideoPlayerScreen(
     // the user has rotated manually.
     var autoOriented by rememberSaveable { mutableStateOf(false) }
     var showTrackDialog by remember { mutableStateOf(false) }
+    var showTelemetry by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var gestureIndicator by remember { mutableStateOf<GestureIndicator?>(null) }
@@ -924,6 +926,15 @@ fun VideoPlayerScreen(
                                 }.onFailure { showToast("No audio effects app") }
                             }
                         )
+                        if (videoUri.scheme in setOf("http", "https", "rtsp", "rtsps", "rtmp")) {
+                            DropdownMenuItem(
+                                text = { Text("Stream telemetry") },
+                                onClick = {
+                                    overflowOpen = false
+                                    showTelemetry = true
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1095,6 +1106,15 @@ fun VideoPlayerScreen(
                 onSelectSubtitle = { controller.selectSubtitleTrack(it) },
                 onDismiss = { showTrackDialog = false }
             )
+        }
+
+        if (showTelemetry) {
+            androidx.compose.material3.ModalBottomSheet(
+                onDismissRequest = { showTelemetry = false },
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                StreamTelemetrySheet(uri = videoUri, state = state)
+            }
         }
     }
 }
@@ -1792,5 +1812,85 @@ private fun playerGestureModifier(
                 }
             )
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Network stream telemetry
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun StreamTelemetrySheet(uri: Uri, state: PlayerState) {
+    val context = LocalContext.current
+    val network = remember(uri) {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE)
+            as android.net.ConnectivityManager
+        val caps = manager.activeNetwork?.let { manager.getNetworkCapabilities(it) }
+        val transport = when {
+            caps == null -> "Offline"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile data"
+            caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            else -> "Connected"
+        }
+        val downKbps = caps?.linkDownstreamBandwidthKbps ?: 0
+        if (downKbps > 0) "$transport • ${downKbps / 1000} Mbps down" else transport
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Stream telemetry",
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        TelemetryRow("URL", uri.toString())
+        TelemetryRow("Network", network)
+        TelemetryRow("Engine", state.engineName.ifBlank { "ExoPlayer" })
+        TelemetryRow(
+            "Video",
+            listOfNotNull(
+                state.videoCodec,
+                state.videoWidth.takeIf { it > 0 }?.let { width ->
+                    "$width×${state.videoHeight}"
+                }
+            ).joinToString(" • ").ifBlank { "Unknown" }
+        )
+        TelemetryRow(
+            "Audio",
+            listOfNotNull(
+                state.audioCodec,
+                state.audioSampleRate.takeIf { it > 0 }?.let { "${it / 1000} kHz" }
+            ).joinToString(" • ").ifBlank { "Unknown" }
+        )
+        TelemetryRow("Speed", "${state.speed}x")
+        TelemetryRow("Buffering", if (state.isBuffering) "Yes" else "No")
+        TelemetryRow(
+            "Position",
+            "${formatDuration(state.positionMs)} / ${formatDuration(state.durationMs)}"
+        )
+    }
+}
+
+@Composable
+private fun TelemetryRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(72.dp)
+        )
+        Text(
+            text = value,
+            fontSize = 11.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
     }
 }
