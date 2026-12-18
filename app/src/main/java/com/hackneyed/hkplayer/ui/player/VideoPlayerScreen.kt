@@ -937,28 +937,6 @@ fun VideoPlayerScreen(
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     ) {
                         DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = decoderSubtitle(state),
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            onClick = {},
-                            enabled = false
-                        )
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = "Engine: ${state.engineName.ifBlank { "ExoPlayer" }}",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            },
-                            onClick = {},
-                            enabled = false
-                        )
-                        DropdownMenuItem(
                             text = { Text("Play from start") },
                             onClick = {
                                 overflowOpen = false
