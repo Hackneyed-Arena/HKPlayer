@@ -1113,7 +1113,7 @@ fun VideoPlayerScreen(
                 onDismissRequest = { showTelemetry = false },
                 containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {
-                StreamTelemetrySheet(uri = videoUri, state = state)
+                StreamTelemetrySheet(uri = videoUri, state = state, title = title)
             }
         }
     }
@@ -1566,7 +1566,8 @@ private fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit) {
 private fun decoderSubtitle(state: PlayerState): String {
     val video = listOfNotNull(
         state.videoCodec,
-        state.videoHeight.takeIf { it > 0 }?.let { "${it}p" }
+        state.videoHeight.takeIf { it > 0 }?.let { "${it}p" },
+        state.dynamicRange?.takeIf { it != "SDR" }
     ).joinToString(" ")
     if (video.isBlank() && state.audioCodec == null) return "Media3 • ExoPlayer"
     return buildString {
@@ -1820,7 +1821,7 @@ private fun playerGestureModifier(
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun StreamTelemetrySheet(uri: Uri, state: PlayerState) {
+private fun StreamTelemetrySheet(uri: Uri, state: PlayerState, title: String) {
     val context = LocalContext.current
     val network = remember(uri) {
         val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE)
@@ -1869,6 +1870,13 @@ private fun StreamTelemetrySheet(uri: Uri, state: PlayerState) {
             ).joinToString(" • ").ifBlank { "Unknown" }
         )
         TelemetryRow("Speed", "${state.speed}x")
+        TelemetryRow("HDR", state.dynamicRange ?: "Unknown")
+        if (com.hackneyed.hkplayer.data.hdrLabel(title) != null && state.dynamicRange == "SDR") {
+            TelemetryRow(
+                "Check",
+                "The file name suggests HDR but this engine reports SDR (possible tone-map)"
+            )
+        }
         TelemetryRow("Buffering", if (state.isBuffering) "Yes" else "No")
         TelemetryRow(
             "Position",

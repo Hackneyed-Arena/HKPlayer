@@ -296,13 +296,21 @@ class MpvPlayerController(
             val height = MPVLib.getPropertyInt("height") ?: 0
             val audioCodec = MPVLib.getPropertyString("audio-codec-name")
             val sampleRate = MPVLib.getPropertyInt("audio-params/samplerate") ?: 0
+            val gamma = MPVLib.getPropertyString("video-params/gamma")?.lowercase()
+            val dynamicRange = when {
+                gamma == null -> null
+                gamma == "pq" -> "HDR10"
+                gamma == "hlg" -> "HLG"
+                else -> "SDR"
+            }
             _state.update {
                 it.copy(
                     videoCodec = videoCodec?.substringBefore(' '),
                     videoWidth = width,
                     videoHeight = if (width > 0 && height > 0) minOf(width, height) else height,
                     audioCodec = audioCodec?.uppercase(),
-                    audioSampleRate = sampleRate
+                    audioSampleRate = sampleRate,
+                    dynamicRange = dynamicRange
                 )
             }
         }

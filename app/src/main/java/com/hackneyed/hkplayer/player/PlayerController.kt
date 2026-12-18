@@ -33,7 +33,9 @@ data class PlayerState(
     val audioSampleRate: Int = 0,
     val engineName: String = "",
     val errorMessage: String? = null,
-    val isEnded: Boolean = false
+    val isEnded: Boolean = false,
+    /** Reported dynamic range: SDR, HDR10, HLG or Dolby Vision. */
+    val dynamicRange: String? = null
 )
 
 /**

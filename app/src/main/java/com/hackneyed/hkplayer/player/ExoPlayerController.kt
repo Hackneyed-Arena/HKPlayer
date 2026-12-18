@@ -133,6 +133,7 @@ class ExoPlayerController(
         var videoCodec: String? = null
         var videoWidth = 0
         var videoHeight = 0
+        var dynamicRange: String? = null
         var audioCodec: String? = null
         var audioSampleRate = 0
 
@@ -142,7 +143,13 @@ class ExoPlayerController(
                 .firstOrNull()
             when (group.type) {
                 C.TRACK_TYPE_VIDEO -> {
+                    val selectedFormat = (0 until group.length)
+                        .firstOrNull { group.isTrackSelected(it) }
+                        ?.let(group::getTrackFormat)
                     videoCodec = videoCodec ?: format?.sampleMimeType?.let(::videoCodecName)
+                    dynamicRange = dynamicRange
+                        ?: selectedFormat?.let(::hdrTypeName)
+                        ?: format?.let(::hdrTypeName)
                     videoWidth = videoWidth.coerceAtLeast(format?.width ?: 0)
                     videoHeight = videoHeight.coerceAtLeast(format?.height ?: 0)
                 }
@@ -201,7 +208,8 @@ class ExoPlayerController(
                 videoHeight = effectiveHeight,
                 audioCodec = audioCodec,
                 audioSampleRate = audioSampleRate,
-                isEnded = player.playbackState == Player.STATE_ENDED
+                isEnded = player.playbackState == Player.STATE_ENDED,
+                dynamicRange = dynamicRange
             )
         }
     }
@@ -403,6 +411,20 @@ internal fun audioCodecName(mime: String): String = when (mime) {
     "audio/flac" -> "FLAC"
     "audio/mpeg" -> "MP3"
     else -> mime.substringAfter('/').uppercase()
+}
+
+/** Dynamic range reported by a video [Format], used for HDR consistency checks. */
+internal fun hdrTypeName(format: Format): String {
+    val codecs = format.codecs?.lowercase().orEmpty()
+    val mime = format.sampleMimeType?.lowercase().orEmpty()
+    if (mime == "video/dolby-vision" || codecs.startsWith("dvh") || codecs.startsWith("dav")) {
+        return "Dolby Vision"
+    }
+    return when (format.colorInfo?.colorTransfer) {
+        C.COLOR_TRANSFER_ST2084 -> "HDR10"
+        C.COLOR_TRANSFER_HLG -> "HLG"
+        else -> "SDR"
+    }
 }
 
 private fun audioTrackLabel(format: Format): String {
