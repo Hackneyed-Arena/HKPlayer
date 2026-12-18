@@ -293,8 +293,14 @@ class MpvPlayerController(
         scope.launch {
             if (released) return@launch
             val videoCodec = MPVLib.getPropertyString("video-codec")
-            val width = MPVLib.getPropertyInt("width") ?: 0
-            val height = MPVLib.getPropertyInt("height") ?: 0
+            val codedWidth = MPVLib.getPropertyInt("width") ?: 0
+            val codedHeight = MPVLib.getPropertyInt("height") ?: 0
+            // Container rotation metadata (portrait clips are often stored
+            // landscape): swap the axes so the UI sees the display size.
+            val rotation = MPVLib.getPropertyInt("video-params/rotate") ?: 0
+            val rotated = rotation % 180 != 0
+            val displayWidth = if (rotated) codedHeight else codedWidth
+            val displayHeight = if (rotated) codedWidth else codedHeight
             val audioCodec = MPVLib.getPropertyString("audio-codec-name")
             val sampleRate = MPVLib.getPropertyInt("audio-params/samplerate") ?: 0
             val gamma = MPVLib.getPropertyString("video-params/gamma")?.lowercase()
@@ -307,8 +313,8 @@ class MpvPlayerController(
             _state.update {
                 it.copy(
                     videoCodec = videoCodec?.substringBefore(' '),
-                    videoWidth = width,
-                    videoHeight = if (width > 0 && height > 0) minOf(width, height) else height,
+                    videoWidth = displayWidth,
+                    videoHeight = displayHeight,
                     audioCodec = audioCodec?.uppercase(),
                     audioSampleRate = sampleRate,
                     dynamicRange = dynamicRange
