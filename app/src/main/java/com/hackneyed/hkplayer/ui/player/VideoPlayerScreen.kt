@@ -759,11 +759,24 @@ private fun BottomControls(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
                 )
+                var showRemaining by remember { mutableStateOf(false) }
+                val totalInteraction = remember { MutableInteractionSource() }
                 Text(
-                    text = formatDuration(state.durationMs),
+                    text = if (showRemaining) {
+                        "-" + formatDuration((state.durationMs - state.positionMs).coerceAtLeast(0L))
+                    } else {
+                        formatDuration(state.durationMs)
+                    },
                     color = Color.White.copy(alpha = 0.5f),
                     fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(
+                            interactionSource = totalInteraction,
+                            indication = null
+                        ) { showRemaining = !showRemaining }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
                 )
             }
             Slider(
