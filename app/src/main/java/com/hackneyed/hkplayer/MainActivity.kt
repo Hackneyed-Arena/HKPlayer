@@ -320,6 +320,7 @@ fun HKPlayerNavHost(
                 settingsStore = settingsStore,
                 libraryPrefs = libraryPrefs,
                 appLock = appLock,
+                repository = repository,
                 onBack = { navController.popBackStack() },
                 onOpenHistory = { navController.navigate("history") }
             )

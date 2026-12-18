@@ -15,8 +15,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -28,6 +31,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -37,6 +41,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +59,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hackneyed.hkplayer.data.SettingsStore
 import com.hackneyed.hkplayer.data.LibraryPrefs
 import com.hackneyed.hkplayer.data.AppLockStore
+import com.hackneyed.hkplayer.data.FolderItem
+import com.hackneyed.hkplayer.data.MediaRepository
 import com.hackneyed.hkplayer.ui.components.AboutDialog
 import com.hackneyed.hkplayer.ui.components.HkIconButton
 import com.hackneyed.hkplayer.ui.components.TonalIconCircle
@@ -63,6 +70,7 @@ fun SettingsScreen(
     settingsStore: SettingsStore,
     libraryPrefs: LibraryPrefs,
     appLock: AppLockStore,
+    repository: MediaRepository,
     onBack: () -> Unit,
     onOpenHistory: () -> Unit
 ) {
@@ -79,6 +87,16 @@ fun SettingsScreen(
     var pinDraft by remember { mutableStateOf("") }
     var pinConfirm by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
+    var showFolderPicker by remember { mutableStateOf(false) }
+    var allFolders by remember { mutableStateOf<List<FolderItem>>(emptyList()) }
+    var foldersLoading by remember { mutableStateOf(false) }
+    LaunchedEffect(showFolderPicker) {
+        if (showFolderPicker) {
+            foldersLoading = true
+            allFolders = repository.folders()
+            foldersLoading = false
+        }
+    }
     val biometricSupported = remember(context) {
         val pm = context.packageManager
         pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) ||
@@ -416,33 +434,37 @@ fun SettingsScreen(
                 }
             }
 
-            if (hiddenFolders.isNotEmpty()) {
-                SectionLabel("Library")
-                SettingsCard {
-                    hiddenFolders.entries.sortedBy { it.value.lowercase() }.forEach { (id, name) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = name,
-                                    fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Hidden from the library",
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            TextButton(onClick = { libraryPrefs.unhide(id) }) {
-                                Text("Show", fontSize = 12.sp)
-                            }
-                        }
+            SectionLabel("Library")
+            SettingsCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showFolderPicker = true }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Folders in library",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (hiddenFolders.isEmpty()) {
+                                "All folders are shown"
+                            } else {
+                                "${hiddenFolders.size} excluded from the library"
+                            },
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
                     }
+                    Text(
+                        text = "Choose",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             }
 
@@ -558,6 +580,78 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (showFolderPicker) {
+        AlertDialog(
+            onDismissRequest = { showFolderPicker = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = {
+                Text(
+                    text = "Folders in library",
+                    fontSize = 16.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                if (foldersLoading) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
+                } else {
+                    LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
+                        items(allFolders, key = { it.bucketId }) { folder ->
+                            val excluded = hiddenFolders.containsKey(folder.bucketId)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (excluded) {
+                                            libraryPrefs.unhide(folder.bucketId)
+                                        } else {
+                                            libraryPrefs.hide(folder.bucketId, folder.name)
+                                        }
+                                    }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = folder.name,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "${folder.videoCount} videos",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = !excluded,
+                                    onCheckedChange = { checked ->
+                                        if (checked) {
+                                            libraryPrefs.unhide(folder.bucketId)
+                                        } else {
+                                            libraryPrefs.hide(folder.bucketId, folder.name)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showFolderPicker = false }) { Text("Done") }
+            }
+        )
     }
 
     if (showPinDialog) {
