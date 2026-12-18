@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -166,15 +168,19 @@ fun FoldersScreen(
     }
 
     val playbackEntries by playbackStore.entries.collectAsStateWithLifecycle()
-    val resumeEntry = remember(playbackEntries) {
+    // Continue-watching shelf: resumable videos, newest first.
+    val resumeEntries = remember(playbackEntries) {
         playbackEntries.values
             .filter { it.positionMs > 2_000 && it.durationMs > 0 && it.positionMs < it.durationMs - 3_000 }
-            .maxByOrNull { it.updatedAt }
+            .sortedByDescending { it.updatedAt }
+            .take(8)
     }
-    // A dismissed strip comes back as soon as that video (or another) plays again.
-    var dismissedKey by rememberSaveable { mutableStateOf<String?>(null) }
-    val resumeKey = resumeEntry?.let { "${it.uri}@${it.updatedAt}" }
-    val visibleResume = resumeEntry?.takeIf { resumeKey != dismissedKey }
+    // A dismissed card stays hidden until that video plays again.
+    var dismissedResume by rememberSaveable { mutableStateOf("") }
+    val dismissedKeys = remember(dismissedResume) {
+        dismissedResume.split(',').filter { it.isNotBlank() }.toSet()
+    }
+    val visibleResume = resumeEntries.filter { "${it.uri}@${it.updatedAt}" !in dismissedKeys }
     val showLoading = rememberDelayedLoading(loading)
 
     val visibleFolders = remember(folders, query, sort) {
@@ -442,12 +448,15 @@ fun FoldersScreen(
             }
         }
 
-        // ---- Mini resume strip -------------------------------------------
-        if (visibleResume != null) {
-            MiniResumeStrip(
-                entry = visibleResume,
-                onClick = { onResumeVideo(visibleResume) },
-                onDismiss = { dismissedKey = resumeKey }
+        // ---- Continue-watching shelf -------------------------------------
+        if (visibleResume.isNotEmpty()) {
+            ContinueWatchingShelf(
+                entries = visibleResume,
+                onClick = { onResumeVideo(it) },
+                onDismiss = { entry ->
+                    val key = "${entry.uri}@${entry.updatedAt}"
+                    dismissedResume = (dismissedKeys + key).joinToString(",")
+                }
             )
         }
 
@@ -459,70 +468,65 @@ fun FoldersScreen(
 }
 
 @Composable
-private fun MiniResumeStrip(
+private fun ContinueWatchingShelf(
+    entries: List<PlaybackStore.Entry>,
+    onClick: (PlaybackStore.Entry) -> Unit,
+    onDismiss: (PlaybackStore.Entry) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp)
+    ) {
+        Text(
+            text = "Continue watching",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 18.dp, bottom = 6.dp)
+        )
+        LazyRow(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(entries, key = { "${it.uri}@${it.updatedAt}" }) { entry ->
+                ResumeCard(
+                    entry = entry,
+                    onClick = { onClick(entry) },
+                    onDismiss = { onDismiss(entry) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResumeCard(
     entry: PlaybackStore.Entry,
     onClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val interaction = remember { MutableInteractionSource() }
-    val scope = rememberCoroutineScope()
-    var offsetY by remember(entry.uri) { mutableFloatStateOf(0f) }
     val thumbRequest = remember(entry.uri) {
         ImageRequest.Builder(context)
             .data(entry.uri)
-            .size(176, 128)
+            .size(320, 180)
             .crossfade(false)
             .build()
     }
-    Row(
+    Column(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(bottom = 8.dp)
-            .graphicsLayer {
-                translationY = offsetY
-                alpha = 1f - (offsetY / 400f).coerceIn(0f, 1f)
-            }
-            .clip(RoundedCornerShape(16.dp))
+            .width(160.dp)
+            .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .pointerInput(entry.uri) {
-                detectVerticalDragGestures(
-                    onVerticalDrag = { change, dragAmount ->
-                        change.consume()
-                        offsetY = (offsetY + dragAmount).coerceAtLeast(0f)
-                    },
-                    onDragEnd = {
-                        if (offsetY > 48.dp.toPx()) {
-                            onDismiss()
-                        } else {
-                            scope.launch {
-                                animate(offsetY, 0f, animationSpec = tween(160)) { value, _ ->
-                                    offsetY = value
-                                }
-                            }
-                        }
-                    },
-                    onDragCancel = {
-                        scope.launch {
-                            animate(offsetY, 0f, animationSpec = tween(160)) { value, _ ->
-                                offsetY = value
-                            }
-                        }
-                    }
-                )
-            }
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
             modifier = Modifier
-                .width(44.dp)
-                .height(32.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
                 .background(Color.Black)
+                .clickable(onClick = onClick)
         ) {
             AsyncImage(
                 model = thumbRequest,
@@ -531,34 +535,57 @@ private fun MiniResumeStrip(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(Color.White.copy(alpha = 0.25f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(entry.fraction.coerceIn(0f, 1f))
+                        .height(3.dp)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Remove from continue watching",
+                    modifier = Modifier.size(13.dp),
+                    tint = Color.White
+                )
+            }
         }
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 9.dp, vertical = 7.dp)
+        ) {
             Text(
                 text = entry.title,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
             Text(
-                text = "Resume • ${formatDuration(entry.remainingMs)} left",
+                text = "${formatDuration(entry.remainingMs)} left",
                 fontSize = 10.sp,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = "Resume",
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.colorScheme.onPrimary
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 1.dp)
             )
         }
     }
