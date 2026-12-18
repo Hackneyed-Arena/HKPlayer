@@ -1,5 +1,9 @@
 package com.hackneyed.hkplayer.ui.settings
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,6 +54,20 @@ fun SettingsScreen(
 ) {
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
     var showAbout by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val subtitleFolderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            settingsStore.update { it.copy(subtitleFolderUri = uri.toString()) }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -256,6 +275,41 @@ fun SettingsScreen(
                         settingsStore.update { it.copy(dialogueNormalization = value) }
                     }
                 )
+                SettingSwitchRow(
+                    title = "Auto-match subtitles",
+                    description = "Load sidecar .srt/.ass files that share the video's name",
+                    checked = settings.autoMatchSubtitles,
+                    onCheckedChange = { value ->
+                        settingsStore.update { it.copy(autoMatchSubtitles = value) }
+                    }
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { subtitleFolderPicker.launch(null) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Subtitle folder",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Where auto-matching looks for sidecar files",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                    Text(
+                        text = folderLabel(settings.subtitleFolderUri),
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 12.dp)
+                    )
+                }
             }
 
             SettingsCard {
@@ -398,6 +452,14 @@ private fun formatDelay(ms: Long): String {
     if (ms == 0L) return "0.0s"
     val sign = if (ms > 0) "+" else "-"
     return "$sign${String.format(java.util.Locale.US, "%.1f", kotlin.math.abs(ms) / 1000f)}s"
+}
+
+/** Short folder label from a SAF tree URI, e.g. "Movies/Subtitles". */
+private fun folderLabel(uriString: String?): String {
+    if (uriString.isNullOrBlank()) return "Not set"
+    val decoded = Uri.decode(uriString)
+    val path = decoded.substringAfter("tree/", decoded).substringAfter(':', "")
+    return path.ifBlank { "Selected folder" }
 }
 
 @Composable

@@ -27,7 +27,9 @@ data class AppSettings(
     val subtitleDelayMs: Long = 0L,
     val audioDelayMs: Long = 0L,
     val volumeBoost: Float = 1f,
-    val dialogueNormalization: Boolean = false
+    val dialogueNormalization: Boolean = false,
+    val autoMatchSubtitles: Boolean = true,
+    val subtitleFolderUri: String? = null
 )
 
 /** Persists [AppSettings] and exposes them as a hot [StateFlow]. */
@@ -56,6 +58,8 @@ class SettingsStore(context: Context) {
             .putLong(KEY_AUDIO_DELAY, next.audioDelayMs)
             .putFloat(KEY_VOLUME_BOOST, next.volumeBoost)
             .putBoolean(KEY_DIALOGUE_NORM, next.dialogueNormalization)
+            .putBoolean(KEY_AUTO_MATCH_SUBS, next.autoMatchSubtitles)
+            .putString(KEY_SUBTITLE_FOLDER, next.subtitleFolderUri)
             .apply()
     }
 
@@ -74,7 +78,9 @@ class SettingsStore(context: Context) {
         subtitleDelayMs = prefs.getLong(KEY_SUB_DELAY, 0L),
         audioDelayMs = prefs.getLong(KEY_AUDIO_DELAY, 0L),
         volumeBoost = prefs.getFloat(KEY_VOLUME_BOOST, 1f),
-        dialogueNormalization = prefs.getBoolean(KEY_DIALOGUE_NORM, false)
+        dialogueNormalization = prefs.getBoolean(KEY_DIALOGUE_NORM, false),
+        autoMatchSubtitles = prefs.getBoolean(KEY_AUTO_MATCH_SUBS, true),
+        subtitleFolderUri = prefs.getString(KEY_SUBTITLE_FOLDER, null)
     )
 
     private companion object {
@@ -92,5 +98,7 @@ class SettingsStore(context: Context) {
         const val KEY_AUDIO_DELAY = "audio_delay_ms"
         const val KEY_VOLUME_BOOST = "volume_boost"
         const val KEY_DIALOGUE_NORM = "dialogue_normalization"
+        const val KEY_AUTO_MATCH_SUBS = "auto_match_subtitles"
+        const val KEY_SUBTITLE_FOLDER = "subtitle_folder_uri"
     }
 }

@@ -109,6 +109,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hackneyed.hkplayer.data.PlaybackStore
 import com.hackneyed.hkplayer.data.SettingsStore
+import com.hackneyed.hkplayer.data.SubtitleMatcher
 import com.hackneyed.hkplayer.data.formatDuration
 import com.hackneyed.hkplayer.player.FallbackPlayerController
 import com.hackneyed.hkplayer.player.PlayerController
@@ -152,6 +153,15 @@ fun VideoPlayerScreen(
         controller.setAudioDelay(appSettings.audioDelayMs)
         controller.setVolumeBoost(appSettings.volumeBoost)
         controller.setDialogueNormalization(appSettings.dialogueNormalization)
+    }
+
+    // Load sidecar subtitles that match the video's name from the folder the
+    // user picked in Settings.
+    LaunchedEffect(controller, appSettings.autoMatchSubtitles, appSettings.subtitleFolderUri) {
+        if (!appSettings.autoMatchSubtitles) return@LaunchedEffect
+        val folder = appSettings.subtitleFolderUri?.let(Uri::parse) ?: return@LaunchedEffect
+        SubtitleMatcher.findSidecarSubtitles(context, folder, title)
+            .forEach { controller.addExternalSubtitle(it) }
     }
 
     var hudVisible by remember { mutableStateOf(true) }
