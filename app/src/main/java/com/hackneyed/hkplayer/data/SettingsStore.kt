@@ -22,7 +22,12 @@ data class AppSettings(
     val holdToSpeed: Boolean = true,
     val enginePreference: EnginePreference = EnginePreference.AUTO,
     val subtitleScale: Float = 1f,
-    val subtitlePosition: Int = 1
+    val subtitlePosition: Int = 1,
+    val subtitleOutline: Boolean = true,
+    val subtitleDelayMs: Long = 0L,
+    val audioDelayMs: Long = 0L,
+    val volumeBoost: Float = 1f,
+    val dialogueNormalization: Boolean = false
 )
 
 /** Persists [AppSettings] and exposes them as a hot [StateFlow]. */
@@ -46,6 +51,11 @@ class SettingsStore(context: Context) {
             .putString(KEY_ENGINE, next.enginePreference.name)
             .putFloat(KEY_SUB_SCALE, next.subtitleScale)
             .putInt(KEY_SUB_POS, next.subtitlePosition)
+            .putBoolean(KEY_SUB_OUTLINE, next.subtitleOutline)
+            .putLong(KEY_SUB_DELAY, next.subtitleDelayMs)
+            .putLong(KEY_AUDIO_DELAY, next.audioDelayMs)
+            .putFloat(KEY_VOLUME_BOOST, next.volumeBoost)
+            .putBoolean(KEY_DIALOGUE_NORM, next.dialogueNormalization)
             .apply()
     }
 
@@ -59,7 +69,12 @@ class SettingsStore(context: Context) {
             ?.let { name -> EnginePreference.entries.firstOrNull { it.name == name } }
             ?: EnginePreference.AUTO,
         subtitleScale = prefs.getFloat(KEY_SUB_SCALE, 1f),
-        subtitlePosition = prefs.getInt(KEY_SUB_POS, 1)
+        subtitlePosition = prefs.getInt(KEY_SUB_POS, 1),
+        subtitleOutline = prefs.getBoolean(KEY_SUB_OUTLINE, true),
+        subtitleDelayMs = prefs.getLong(KEY_SUB_DELAY, 0L),
+        audioDelayMs = prefs.getLong(KEY_AUDIO_DELAY, 0L),
+        volumeBoost = prefs.getFloat(KEY_VOLUME_BOOST, 1f),
+        dialogueNormalization = prefs.getBoolean(KEY_DIALOGUE_NORM, false)
     )
 
     private companion object {
@@ -72,5 +87,10 @@ class SettingsStore(context: Context) {
         const val KEY_ENGINE = "engine_preference"
         const val KEY_SUB_SCALE = "subtitle_scale"
         const val KEY_SUB_POS = "subtitle_position"
+        const val KEY_SUB_OUTLINE = "subtitle_outline"
+        const val KEY_SUB_DELAY = "subtitle_delay_ms"
+        const val KEY_AUDIO_DELAY = "audio_delay_ms"
+        const val KEY_VOLUME_BOOST = "volume_boost"
+        const val KEY_DIALOGUE_NORM = "dialogue_normalization"
     }
 }

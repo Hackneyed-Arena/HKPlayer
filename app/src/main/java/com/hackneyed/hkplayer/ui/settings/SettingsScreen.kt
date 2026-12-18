@@ -23,6 +23,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -206,6 +207,55 @@ fun SettingsScreen(
                         }
                     }
                 }
+                SettingSwitchRow(
+                    title = "Subtitle outline",
+                    description = "Draw an outline and shadow around subtitle text",
+                    checked = settings.subtitleOutline,
+                    onCheckedChange = { value ->
+                        settingsStore.update { it.copy(subtitleOutline = value) }
+                    }
+                )
+                SettingSliderRow(
+                    title = "Subtitle delay",
+                    description = "Positive values show subtitles later (libmpv engine)",
+                    valueLabel = formatDelay(settings.subtitleDelayMs),
+                    value = settings.subtitleDelayMs.toFloat(),
+                    valueRange = -2000f..2000f,
+                    steps = 39,
+                    onValueChange = { value ->
+                        settingsStore.update { it.copy(subtitleDelayMs = value.toLong()) }
+                    }
+                )
+                SettingSliderRow(
+                    title = "Audio delay",
+                    description = "Sync the soundtrack with the picture (libmpv engine)",
+                    valueLabel = formatDelay(settings.audioDelayMs),
+                    value = settings.audioDelayMs.toFloat(),
+                    valueRange = -1000f..1000f,
+                    steps = 19,
+                    onValueChange = { value ->
+                        settingsStore.update { it.copy(audioDelayMs = value.toLong()) }
+                    }
+                )
+                SettingSliderRow(
+                    title = "Volume boost",
+                    description = "Extra gain for quiet videos, up to 200%",
+                    valueLabel = "${(settings.volumeBoost * 100).toInt()}%",
+                    value = settings.volumeBoost,
+                    valueRange = 1f..2f,
+                    steps = 9,
+                    onValueChange = { value ->
+                        settingsStore.update { it.copy(volumeBoost = value) }
+                    }
+                )
+                SettingSwitchRow(
+                    title = "Dialogue normalization",
+                    description = "Even out loud and quiet passages (libmpv engine)",
+                    checked = settings.dialogueNormalization,
+                    onCheckedChange = { value ->
+                        settingsStore.update { it.copy(dialogueNormalization = value) }
+                    }
+                )
             }
 
             SettingsCard {
@@ -340,6 +390,58 @@ private fun SettingSwitchRow(
             )
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+/** Human-readable millisecond offset such as "+0.6s" or "-1.2s". */
+private fun formatDelay(ms: Long): String {
+    if (ms == 0L) return "0.0s"
+    val sign = if (ms > 0) "+" else "-"
+    return "$sign${String.format(java.util.Locale.US, "%.1f", kotlin.math.abs(ms) / 1000f)}s"
+}
+
+@Composable
+private fun SettingSliderRow(
+    title: String,
+    description: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    onValueChange: (Float) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 14.sp,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = description,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+            Text(
+                text = valueLabel,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            steps = steps,
+            modifier = Modifier.padding(top = 2.dp)
+        )
     }
 }
 

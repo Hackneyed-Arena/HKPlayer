@@ -2,6 +2,7 @@ package com.hackneyed.hkplayer.player
 
 import android.content.Context
 import android.graphics.Color as AndroidColor
+import android.media.audiofx.LoudnessEnhancer
 import android.provider.OpenableColumns
 import android.net.Uri
 import androidx.compose.runtime.Composable
@@ -70,6 +71,12 @@ class ExoPlayerController(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+    /**
+     * ExoPlayer's volume is capped at 1.0, so extra gain goes through a
+     * [LoudnessEnhancer] attached to its audio session instead.
+     */
+    private var loudnessEnhancer: LoudnessEnhancer? = null
+
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = refresh()
 
@@ -85,6 +92,13 @@ class ExoPlayerController(
 
     init {
         player.addListener(listener)
+        runCatching {
+            LoudnessEnhancer(player.audioSessionId).apply {
+                setTargetGain(boostMillibels(PlaybackStyle.volumeBoost))
+                enabled = PlaybackStyle.volumeBoost > 1.001f
+                loudnessEnhancer = this
+            }
+        }
         scope.launch {
             while (isActive) {
                 if (player.playWhenReady) syncPosition()
@@ -210,6 +224,14 @@ class ExoPlayerController(
         player.volume = if (muted) 0f else 1f
     }
 
+    override fun setVolumeBoost(boost: Float) {
+        val enhancer = loudnessEnhancer ?: return
+        runCatching {
+            enhancer.setTargetGain(boostMillibels(boost))
+            enhancer.enabled = boost > 1.001f
+        }
+    }
+
     override fun setResizeMode(mode: ResizeMode) {
         _state.update { it.copy(resizeMode = mode) }
     }
@@ -283,6 +305,8 @@ class ExoPlayerController(
     override fun release() {
         scope.cancel()
         player.removeListener(listener)
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
         player.release()
     }
 
@@ -303,7 +327,11 @@ class ExoPlayerController(
                                 AndroidColor.WHITE,
                                 AndroidColor.TRANSPARENT,
                                 AndroidColor.TRANSPARENT,
-                                CaptionStyleCompat.EDGE_TYPE_NONE,
+                                if (PlaybackStyle.subtitleOutline) {
+                                    CaptionStyleCompat.EDGE_TYPE_OUTLINE
+                                } else {
+                                    CaptionStyleCompat.EDGE_TYPE_NONE
+                                },
                                 AndroidColor.WHITE,
                                 null
                             )
@@ -335,6 +363,10 @@ class ExoPlayerController(
 // ---------------------------------------------------------------------------
 // Track labels
 // ---------------------------------------------------------------------------
+
+/** Linear gain (1x..2x) expressed as LoudnessEnhancer millibels. */
+private fun boostMillibels(boost: Float): Int =
+    (2000.0 * kotlin.math.log10(boost.coerceIn(1f, 2f))).toInt()
 
 internal fun videoCodecName(mime: String): String = when (mime) {
     "video/avc" -> "H.264"

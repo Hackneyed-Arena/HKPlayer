@@ -69,6 +69,18 @@ interface PlayerController {
     /** Load an external subtitle file (.srt, .ass, .vtt, ...) for the current media. */
     fun addExternalSubtitle(uri: android.net.Uri) {}
 
+    /** Shift subtitle timing in milliseconds (positive = later). */
+    fun setSubtitleDelay(delayMs: Long) {}
+
+    /** Shift audio timing in milliseconds (positive = later). */
+    fun setAudioDelay(delayMs: Long) {}
+
+    /** Linear volume gain above the normal level: 1f = 100%, 2f = 200%. */
+    fun setVolumeBoost(boost: Float) {}
+
+    /** Even out loud and quiet passages. Backends without support ignore it. */
+    fun setDialogueNormalization(enabled: Boolean) {}
+
     fun release()
 
     /** The actual video surface, provided by the backend implementation. */

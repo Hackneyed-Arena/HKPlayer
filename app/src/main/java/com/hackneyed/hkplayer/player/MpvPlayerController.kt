@@ -130,6 +130,15 @@ class MpvPlayerController(
                 else -> "90"
             }
         )
+        MPVLib.setOptionString(
+            "sub-border-style",
+            if (PlaybackStyle.subtitleOutline) "outline-and-shadow" else "no"
+        )
+        MPVLib.setOptionString("sub-delay", (PlaybackStyle.subtitleDelayMs / 1000.0).toString())
+        MPVLib.setOptionString("audio-delay", (PlaybackStyle.audioDelayMs / 1000.0).toString())
+        // Allow boosting past the normal 100% up to 200%.
+        MPVLib.setOptionString("volume-max", "200")
+        MPVLib.setOptionString("volume", (PlaybackStyle.volumeBoost * 100).toInt().toString())
         // Software Dolby decoding + FUSE-backed reads need a little slack to
         // avoid audio underruns.
         MPVLib.setOptionString("audio-buffer", "0.5")
@@ -275,6 +284,22 @@ class MpvPlayerController(
 
     override fun setMuted(muted: Boolean) {
         if (!released) MPVLib.setPropertyBoolean("mute", muted)
+    }
+
+    override fun setSubtitleDelay(delayMs: Long) {
+        if (!released) MPVLib.setPropertyDouble("sub-delay", delayMs / 1000.0)
+    }
+
+    override fun setAudioDelay(delayMs: Long) {
+        if (!released) MPVLib.setPropertyDouble("audio-delay", delayMs / 1000.0)
+    }
+
+    override fun setVolumeBoost(boost: Float) {
+        if (!released) MPVLib.setPropertyDouble("volume", boost.coerceIn(1f, 2f) * 100.0)
+    }
+
+    override fun setDialogueNormalization(enabled: Boolean) {
+        if (!released) MPVLib.setPropertyString("af", if (enabled) "dynaudnorm" else "")
     }
 
     override fun setResizeMode(mode: ResizeMode) {

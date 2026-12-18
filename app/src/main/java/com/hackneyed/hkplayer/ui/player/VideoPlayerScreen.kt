@@ -146,6 +146,14 @@ fun VideoPlayerScreen(
     val state by controller.state.collectAsStateWithLifecycle()
     val appSettings by settingsStore.settings.collectAsStateWithLifecycle()
 
+    // Push stored audio/subtitle tuning into the backend on open.
+    LaunchedEffect(controller) {
+        controller.setSubtitleDelay(appSettings.subtitleDelayMs)
+        controller.setAudioDelay(appSettings.audioDelayMs)
+        controller.setVolumeBoost(appSettings.volumeBoost)
+        controller.setDialogueNormalization(appSettings.dialogueNormalization)
+    }
+
     var hudVisible by remember { mutableStateOf(true) }
     // Read only inside the auto-hide coroutine, so scrubbing does not
     // recompose the whole screen on every pointer move.

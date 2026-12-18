@@ -126,6 +126,11 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
     LaunchedEffect(appSettings) {
         PlaybackStyle.subtitleScale = appSettings.subtitleScale
         PlaybackStyle.subtitlePosition = appSettings.subtitlePosition
+        PlaybackStyle.subtitleOutline = appSettings.subtitleOutline
+        PlaybackStyle.subtitleDelayMs = appSettings.subtitleDelayMs
+        PlaybackStyle.audioDelayMs = appSettings.audioDelayMs
+        PlaybackStyle.volumeBoost = appSettings.volumeBoost
+        PlaybackStyle.dialogueNormalization = appSettings.dialogueNormalization
     }
 
     MediaPermissionGate {

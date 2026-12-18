@@ -43,6 +43,12 @@ class FallbackPlayerController(
     private var released = false
     private var pendingSeekMs: Long? = null
 
+    // Tuning survives the ExoPlayer -> mpv handover.
+    private var subtitleDelayMs = PlaybackStyle.subtitleDelayMs
+    private var audioDelayMs = PlaybackStyle.audioDelayMs
+    private var volumeBoost = PlaybackStyle.volumeBoost
+    private var dialogueNormalization = PlaybackStyle.dialogueNormalization
+
     init {
         if (preferredEngine == EnginePreference.MPV) {
             usingFallback = true
@@ -56,6 +62,10 @@ class FallbackPlayerController(
         activeJob?.cancel()
         activeController.value?.release()
         activeController.value = controller
+        controller.setSubtitleDelay(subtitleDelayMs)
+        controller.setAudioDelay(audioDelayMs)
+        controller.setVolumeBoost(volumeBoost)
+        controller.setDialogueNormalization(dialogueNormalization)
         activeJob = scope.launch {
             controller.state.collect { snapshot ->
                 _state.update { previous ->
@@ -157,6 +167,26 @@ class FallbackPlayerController(
 
     override fun addExternalSubtitle(uri: Uri) =
         activeController.value?.addExternalSubtitle(uri) ?: Unit
+
+    override fun setSubtitleDelay(delayMs: Long) {
+        subtitleDelayMs = delayMs
+        activeController.value?.setSubtitleDelay(delayMs)
+    }
+
+    override fun setAudioDelay(delayMs: Long) {
+        audioDelayMs = delayMs
+        activeController.value?.setAudioDelay(delayMs)
+    }
+
+    override fun setVolumeBoost(boost: Float) {
+        volumeBoost = boost
+        activeController.value?.setVolumeBoost(boost)
+    }
+
+    override fun setDialogueNormalization(enabled: Boolean) {
+        dialogueNormalization = enabled
+        activeController.value?.setDialogueNormalization(enabled)
+    }
 
     override fun release() {
         if (released) return
