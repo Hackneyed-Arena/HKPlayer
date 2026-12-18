@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.text.KeyboardOptions
@@ -67,6 +68,9 @@ fun SettingsScreen(
 ) {
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
     val hiddenFolders by libraryPrefs.hiddenFolders.collectAsStateWithLifecycle()
+    // Delay / normalization options are only implemented by the libmpv engine.
+    val mpvSettingsEnabled =
+        settings.enginePreference != com.hackneyed.hkplayer.data.EnginePreference.EXOPLAYER
     val context = LocalContext.current
     var lockEnabled by remember { mutableStateOf(appLock.isEnabled()) }
     var biometricEnabled by remember { mutableStateOf(appLock.isBiometricEnabled()) }
@@ -292,6 +296,7 @@ fun SettingsScreen(
                     value = settings.subtitleDelayMs.toFloat(),
                     valueRange = -2000f..2000f,
                     steps = 39,
+                    enabled = mpvSettingsEnabled,
                     onValueChange = { value ->
                         settingsStore.update { it.copy(subtitleDelayMs = value.toLong()) }
                     }
@@ -303,6 +308,7 @@ fun SettingsScreen(
                     value = settings.audioDelayMs.toFloat(),
                     valueRange = -1000f..1000f,
                     steps = 19,
+                    enabled = mpvSettingsEnabled,
                     onValueChange = { value ->
                         settingsStore.update { it.copy(audioDelayMs = value.toLong()) }
                     }
@@ -319,6 +325,7 @@ fun SettingsScreen(
                     title = "Dialogue normalization",
                     description = "Even out loud and quiet passages (libmpv engine)",
                     checked = settings.dialogueNormalization,
+                    enabled = mpvSettingsEnabled,
                     onCheckedChange = { value ->
                         settingsStore.update { it.copy(dialogueNormalization = value) }
                     }
@@ -648,13 +655,15 @@ private fun SettingSwitchRow(
     title: String,
     description: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    enabled: Boolean = true
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .clickable(enabled = enabled) { onCheckedChange(!checked) }
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -671,7 +680,7 @@ private fun SettingSwitchRow(
                 modifier = Modifier.padding(top = 2.dp)
             )
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
     }
 }
 
@@ -698,12 +707,14 @@ private fun SettingSliderRow(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     steps: Int,
-    onValueChange: (Float) -> Unit
+    onValueChange: (Float) -> Unit,
+    enabled: Boolean = true
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.45f }
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
@@ -730,6 +741,7 @@ private fun SettingSliderRow(
             onValueChange = onValueChange,
             valueRange = valueRange,
             steps = steps,
+            enabled = enabled,
             modifier = Modifier.padding(top = 2.dp)
         )
     }
