@@ -36,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,12 +60,14 @@ import coil.decode.VideoFrameDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.hackneyed.hkplayer.data.MediaRepository
+import com.hackneyed.hkplayer.data.PlaybackQueue
 import com.hackneyed.hkplayer.data.PlaybackStore
 import com.hackneyed.hkplayer.data.SettingsStore
 import com.hackneyed.hkplayer.data.StreamHistoryStore
 import com.hackneyed.hkplayer.data.VideoItem
 import com.hackneyed.hkplayer.data.VideoThumbnailFetcher
 import com.hackneyed.hkplayer.player.PlaybackStyle
+import com.hackneyed.hkplayer.player.MpvEngine
 import com.hackneyed.hkplayer.ui.allvideos.AllVideosScreen
 import com.hackneyed.hkplayer.ui.components.HomeTab
 import com.hackneyed.hkplayer.ui.components.LocalThumbnailLoader
@@ -75,6 +78,7 @@ import com.hackneyed.hkplayer.ui.network.NetworkScreen
 import com.hackneyed.hkplayer.ui.player.VideoPlayerScreen
 import com.hackneyed.hkplayer.ui.settings.SettingsScreen
 import com.hackneyed.hkplayer.ui.theme.HKPlayerTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -157,6 +161,7 @@ fun HKPlayerNavHost(
     initialVideoUri: Uri? = null
 ) {
     val navController = rememberNavController()
+    val scope = rememberCoroutineScope()
 
     fun openTab(tab: HomeTab) {
         navController.navigate(tab.route) {
@@ -166,12 +171,15 @@ fun HKPlayerNavHost(
         }
     }
 
-    fun openUri(uri: Uri, title: String, startMs: Long = 0L, width: Int = 0, height: Int = 0) {
-        val route = "player?uri=${Uri.encode(uri.toString())}" +
+    fun playerRoute(uri: Uri, title: String, startMs: Long, width: Int, height: Int): String =
+        "player?uri=${Uri.encode(uri.toString())}" +
             "&title=${Uri.encode(title)}" +
             "&startMs=$startMs" +
             "&w=$width&h=$height"
-        navController.navigate(route)
+
+    fun openUri(uri: Uri, title: String, startMs: Long = 0L, width: Int = 0, height: Int = 0) {
+        PlaybackQueue.clear()
+        navController.navigate(playerRoute(uri, title, startMs, width, height))
     }
 
     // ACTION_VIEW deep link: play the shared video.
@@ -188,11 +196,14 @@ fun HKPlayerNavHost(
     }
 
     fun openPlayer(video: VideoItem, startMs: Long) {
-        val route = "player?uri=${Uri.encode(video.uri.toString())}" +
-            "&title=${Uri.encode(video.displayName)}" +
-            "&startMs=$startMs" +
-            "&w=${video.width}&h=${video.height}"
-        navController.navigate(route)
+        PlaybackQueue.set(video, repository.videos.value ?: listOf(video))
+        val route = playerRoute(video.uri, video.displayName, startMs, video.width, video.height)
+        // libmpv is a singleton: wait for a previous player to finish tearing
+        // down before opening the next one.
+        scope.launch {
+            MpvEngine.awaitIdle()
+            navController.navigate(route)
+        }
     }
 
     Box(
@@ -331,6 +342,7 @@ fun HKPlayerNavHost(
             val initialWidth = backStackEntry.arguments?.getInt("w") ?: 0
             val initialHeight = backStackEntry.arguments?.getInt("h") ?: 0
             if (uriString.isNotEmpty()) {
+                val nextVideo = PlaybackQueue.next()
                 VideoPlayerScreen(
                     videoUri = Uri.parse(uriString),
                     title = title.ifBlank { "Video" },
@@ -339,7 +351,35 @@ fun HKPlayerNavHost(
                     initialVideoHeight = initialHeight,
                     playbackStore = playbackStore,
                     settingsStore = settingsStore,
-                    onBack = { navController.popBackStack() }
+                    onBack = { navController.popBackStack() },
+                    onNext = nextVideo?.let { next ->
+                        {
+                            PlaybackQueue.advance()
+                            val nextRoute = playerRoute(
+                                next.uri,
+                                next.displayName,
+                                0L,
+                                next.width,
+                                next.height
+                            )
+                            if (MpvEngine.activeInstances.value == 0) {
+                                navController.navigate(nextRoute) {
+                                    popUpTo(backStackEntry.destination.id) { inclusive = true }
+                                }
+                            } else {
+                                // Destroy the current (mpv) player first, then
+                                // open the next one once the singleton is free.
+                                navController.popBackStack(
+                                    backStackEntry.destination.id,
+                                    inclusive = true
+                                )
+                                scope.launch {
+                                    MpvEngine.awaitIdle()
+                                    navController.navigate(nextRoute)
+                                }
+                            }
+                        }
+                    }
                 )
             }
         }

@@ -151,6 +151,14 @@ fun SettingsScreen(
                         settingsStore.update { it.copy(backgroundAudio = value) }
                     }
                 )
+                SettingSwitchRow(
+                    title = "Autoplay next video",
+                    description = "Continue with the next video in the folder when one finishes",
+                    checked = settings.autoplayNext,
+                    onCheckedChange = { value ->
+                        settingsStore.update { it.copy(autoplayNext = value) }
+                    }
+                )
             }
 
             SettingsCard {

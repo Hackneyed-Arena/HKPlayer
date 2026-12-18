@@ -192,7 +192,8 @@ class ExoPlayerController(
                 videoWidth = effectiveWidth,
                 videoHeight = effectiveHeight,
                 audioCodec = audioCodec,
-                audioSampleRate = audioSampleRate
+                audioSampleRate = audioSampleRate,
+                isEnded = player.playbackState == Player.STATE_ENDED
             )
         }
     }

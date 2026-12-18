@@ -142,7 +142,8 @@ fun VideoPlayerScreen(
     initialVideoHeight: Int = 0,
     playbackStore: PlaybackStore,
     settingsStore: SettingsStore,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onNext: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
@@ -570,6 +571,17 @@ fun VideoPlayerScreen(
                 latestState.positionMs,
                 latestState.durationMs
             )
+        }
+    }
+
+    // Autoplay the next video in the folder when the current one ends.
+    val latestOnNext by rememberUpdatedState(onNext)
+    val playbackFinished = state.isEnded ||
+        (state.durationMs > 0 && state.positionMs >= state.durationMs - 250 && !state.isPlaying)
+    LaunchedEffect(playbackFinished, appSettings.autoplayNext) {
+        if (playbackFinished && appSettings.autoplayNext && latestOnNext != null) {
+            delay(400)
+            latestOnNext?.invoke()
         }
     }
 

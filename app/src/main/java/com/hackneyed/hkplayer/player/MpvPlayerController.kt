@@ -18,6 +18,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -33,6 +34,26 @@ internal object MpvEngine {
         }.asCoroutineDispatcher()
 
     val scope = CoroutineScope(SupervisorJob() + dispatcher)
+
+    /**
+     * Number of live mpv instances. libmpv is a process-wide singleton, so a
+     * new player must wait until the previous one has been destroyed.
+     */
+    private val _activeInstances = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val activeInstances: kotlinx.coroutines.flow.StateFlow<Int> = _activeInstances
+
+    fun instanceCreated() {
+        _activeInstances.value += 1
+    }
+
+    fun instanceDestroyed() {
+        _activeInstances.value = (_activeInstances.value - 1).coerceAtLeast(0)
+    }
+
+    /** Suspends until no mpv instance is alive (returns immediately if none). */
+    suspend fun awaitIdle() {
+        _activeInstances.first { it == 0 }
+    }
 }
 
 /**
@@ -90,7 +111,7 @@ class MpvPlayerController(
         override fun event(event: Int) {
             when (event) {
                 MPVLib.MPV_EVENT_FILE_LOADED -> {
-                    _state.update { it.copy(isBuffering = false) }
+                    _state.update { it.copy(isBuffering = false, isEnded = false) }
                     pendingSeekMs?.let { target ->
                         pendingSeekMs = null
                         // Keyframe seek keeps the handover fast on huge files.
@@ -101,7 +122,7 @@ class MpvPlayerController(
                 }
 
                 MPVLib.MPV_EVENT_END_FILE -> {
-                    _state.update { it.copy(isPlaying = false) }
+                    _state.update { it.copy(isPlaying = false, isEnded = true) }
                 }
             }
         }
@@ -145,6 +166,7 @@ class MpvPlayerController(
         MPVLib.setOptionString("cache", "yes")
         MPVLib.setOptionString("demuxer-max-bytes", "64MiB")
         MPVLib.init()
+        MpvEngine.instanceCreated()
         MPVLib.addObserver(observer)
         MPVLib.observeProperty("track-list", MPVLib.MPV_FORMAT_NONE)
         // mpv cannot open content:// URIs through this JNI wrapper, so hand it
@@ -236,7 +258,10 @@ class MpvPlayerController(
     }
 
     override fun play() {
-        if (!released) MPVLib.setPropertyBoolean("pause", false)
+        if (!released) {
+            _state.update { it.copy(isEnded = false) }
+            MPVLib.setPropertyBoolean("pause", false)
+        }
     }
 
     override fun pause() {
@@ -251,6 +276,7 @@ class MpvPlayerController(
 
     override fun seekTo(positionMs: Long) {
         if (released) return
+        _state.update { it.copy(isEnded = false) }
         val duration = _state.value.durationMs
         if (duration <= 0) {
             pendingSeekMs = positionMs
@@ -270,6 +296,7 @@ class MpvPlayerController(
      */
     override fun scrubTo(positionMs: Long) {
         if (released) return
+        _state.update { it.copy(isEnded = false) }
         val duration = _state.value.durationMs
         if (duration <= 0) {
             pendingSeekMs = positionMs
@@ -370,6 +397,7 @@ class MpvPlayerController(
         MPVLib.removeObserver(observer)
         MPVLib.command(arrayOf("stop"))
         MPVLib.destroy()
+        MpvEngine.instanceDestroyed()
         // mpv owns the duplicated fd once playback stops; closing it again is
         // harmless but may report EBADF.
         runCatching { mpvFd?.close() }

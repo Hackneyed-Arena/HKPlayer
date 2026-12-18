@@ -32,7 +32,8 @@ data class PlayerState(
     val audioCodec: String? = null,
     val audioSampleRate: Int = 0,
     val engineName: String = "",
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val isEnded: Boolean = false
 )
 
 /**
