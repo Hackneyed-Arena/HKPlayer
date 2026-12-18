@@ -36,9 +36,11 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -95,6 +97,7 @@ private enum class FolderSort(val label: String) {
     VIDEO_COUNT("Video count")
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FoldersScreen(
     repository: MediaRepository,
@@ -288,7 +291,21 @@ fun FoldersScreen(
         }
 
         // ---- Folder list -------------------------------------------------
+        var refreshing by remember { mutableStateOf(false) }
+        val refreshScope = rememberCoroutineScope()
         Box(modifier = Modifier.weight(1f)) {
+            PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    refreshing = true
+                    refreshScope.launch {
+                        repository.invalidate()
+                        folders = repository.folders()
+                        refreshing = false
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            ) {
             when {
                 showLoading -> CircularProgressIndicator(
                     modifier = Modifier.align(Alignment.Center),
@@ -355,6 +372,7 @@ fun FoldersScreen(
                         }
                     }
                 }
+            }
             }
         }
 
