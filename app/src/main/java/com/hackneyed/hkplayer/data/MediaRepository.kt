@@ -60,7 +60,6 @@ class MediaRepository(context: Context) {
     }
 
     private fun queryVideos(): List<VideoItem> {
-        val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         val projection = arrayOf(
             "_id",
             "_display_name",
@@ -77,50 +76,62 @@ class MediaRepository(context: Context) {
         val sortOrder = "date_added DESC"
 
         val videos = mutableListOf<VideoItem>()
-        try {
-            appContext.contentResolver.query(
-                collection, projection, null, null, sortOrder
-            )?.use { cursor ->
-                val idCol = cursor.getColumnIndexOrThrow("_id")
-                val nameCol = cursor.getColumnIndexOrThrow("_display_name")
-                val durationCol = cursor.getColumnIndex("duration")
-                val sizeCol = cursor.getColumnIndex("_size")
-                val widthCol = cursor.getColumnIndex("width")
-                val heightCol = cursor.getColumnIndex("height")
-                val dateCol = cursor.getColumnIndex("date_added")
-                val bucketIdCol = cursor.getColumnIndex("bucket_id")
-                val bucketNameCol = cursor.getColumnIndex("bucket_display_name")
-                val pathCol = cursor.getColumnIndex("relative_path")
-                val mimeCol = cursor.getColumnIndex("mime_type")
+        // Every mounted external volume: primary storage plus SD cards / USB
+        // OTG drives. Each volume is queried separately and fails soft.
+        val volumes = runCatching { MediaStore.getExternalVolumeNames(appContext) }
+            .getOrDefault(setOf(MediaStore.VOLUME_EXTERNAL_PRIMARY))
+            .ifEmpty { setOf(MediaStore.VOLUME_EXTERNAL_PRIMARY) }
 
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(idCol)
-                    val bucketId = if (bucketIdCol >= 0) cursor.getLong(bucketIdCol) else 0L
-                    val bucketName =
-                        if (bucketNameCol >= 0) cursor.getString(bucketNameCol) ?: "" else ""
-                    videos += VideoItem(
-                        id = id,
-                        uri = ContentUris.withAppendedId(collection, id),
-                        displayName = cursor.getString(nameCol) ?: "Video $id",
-                        durationMs = if (durationCol >= 0) cursor.getLong(durationCol) else 0L,
-                        sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L,
-                        width = if (widthCol >= 0) cursor.getInt(widthCol) else 0,
-                        height = if (heightCol >= 0) cursor.getInt(heightCol) else 0,
-                        dateAdded = if (dateCol >= 0) cursor.getLong(dateCol) else 0L,
-                        bucketId = bucketId,
-                        bucketName = bucketName,
-                        relativePath = if (pathCol >= 0) cursor.getString(pathCol) ?: "" else "",
-                        mimeType = if (mimeCol >= 0) cursor.getString(mimeCol) ?: "" else ""
-                    )
+        volumes.forEach { volume ->
+            val collection = MediaStore.Video.Media.getContentUri(volume)
+            // MediaStore ids are only unique inside one volume: fold the
+            // volume into the id so list keys and selection stay distinct.
+            val volumeKey = volume.hashCode().toLong()
+            try {
+                appContext.contentResolver.query(
+                    collection, projection, null, null, sortOrder
+                )?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow("_id")
+                    val nameCol = cursor.getColumnIndexOrThrow("_display_name")
+                    val durationCol = cursor.getColumnIndex("duration")
+                    val sizeCol = cursor.getColumnIndex("_size")
+                    val widthCol = cursor.getColumnIndex("width")
+                    val heightCol = cursor.getColumnIndex("height")
+                    val dateCol = cursor.getColumnIndex("date_added")
+                    val bucketIdCol = cursor.getColumnIndex("bucket_id")
+                    val bucketNameCol = cursor.getColumnIndex("bucket_display_name")
+                    val pathCol = cursor.getColumnIndex("relative_path")
+                    val mimeCol = cursor.getColumnIndex("mime_type")
+
+                    while (cursor.moveToNext()) {
+                        val mediaId = cursor.getLong(idCol)
+                        val rawBucketId = if (bucketIdCol >= 0) cursor.getLong(bucketIdCol) else 0L
+                        val bucketName =
+                            if (bucketNameCol >= 0) cursor.getString(bucketNameCol) ?: "" else ""
+                        videos += VideoItem(
+                            id = (volumeKey shl 40) xor mediaId,
+                            uri = ContentUris.withAppendedId(collection, mediaId),
+                            displayName = cursor.getString(nameCol) ?: "Video $mediaId",
+                            durationMs = if (durationCol >= 0) cursor.getLong(durationCol) else 0L,
+                            sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L,
+                            width = if (widthCol >= 0) cursor.getInt(widthCol) else 0,
+                            height = if (heightCol >= 0) cursor.getInt(heightCol) else 0,
+                            dateAdded = if (dateCol >= 0) cursor.getLong(dateCol) else 0L,
+                            bucketId = (volumeKey shl 40) xor rawBucketId,
+                            bucketName = bucketName,
+                            relativePath = if (pathCol >= 0) cursor.getString(pathCol) ?: "" else "",
+                            mimeType = if (mimeCol >= 0) cursor.getString(mimeCol) ?: "" else ""
+                        )
+                    }
                 }
+            } catch (e: SecurityException) {
+                android.util.Log.w("MediaRepository", "MediaStore query denied for $volume", e)
+                // Permission revoked / not granted: keep other volumes.
+            } catch (e: IllegalArgumentException) {
+                android.util.Log.w("MediaRepository", "MediaStore query rejected for $volume", e)
+                // Some OEM MediaStore implementations reject a projection column.
             }
-        } catch (e: SecurityException) {
-            android.util.Log.w("MediaRepository", "MediaStore query denied", e)
-            // Permission revoked / not granted: return what we have.
-        } catch (e: IllegalArgumentException) {
-            android.util.Log.w("MediaRepository", "MediaStore query rejected", e)
-            // Some OEM MediaStore implementations reject a projection column.
         }
-        return videos
+        return videos.sortedByDescending { it.dateAdded }
     }
 }
