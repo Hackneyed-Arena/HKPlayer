@@ -29,6 +29,7 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -734,17 +735,36 @@ fun VideoPlayerScreen(
             .onKeyEvent { event -> handleKey(event) }
     ) {
 
-        // ---- Video viewport (centered 16:9 landscape frame) --------------
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        // ---- Video viewport (centered landscape frame) ------------------
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
             val videoAspect = if (state.videoWidth > 0 && state.videoHeight > 0) {
                 state.videoWidth.toFloat() / state.videoHeight
             } else {
                 16f / 9f
             }
-            val viewportModifier = when (state.resizeMode) {
-                ResizeMode.FIT -> Modifier.fillMaxWidth().aspectRatio(videoAspect)
-                ResizeMode.FILL -> Modifier.fillMaxSize()
-                ResizeMode.SIXTEEN_NINE -> Modifier.fillMaxSize()
+            val targetRatio = when (state.resizeMode) {
+                ResizeMode.SIXTEEN_NINE -> 16f / 9f
+                ResizeMode.FOUR_THREE -> 4f / 3f
+                ResizeMode.ONE_ONE -> 1f
+                else -> null
+            }
+            val viewportModifier = when {
+                targetRatio != null -> {
+                    // Contain the preset inside the screen, then crop to fill.
+                    val width = minOf(maxWidth, maxHeight * targetRatio)
+                    Modifier.size(width, width / targetRatio)
+                }
+
+                state.resizeMode == ResizeMode.FIT -> {
+                    // Letterbox: contain the video inside both dimensions.
+                    val width = minOf(maxWidth, maxHeight * videoAspect)
+                    Modifier.size(width, width / videoAspect)
+                }
+
+                else -> Modifier.fillMaxSize()
             }
             Box(
                 modifier = viewportModifier
@@ -1057,21 +1077,14 @@ fun VideoPlayerScreen(
                         }
                     }
                 },
-                onCycleAspect = {
+                onSelectAspect = { mode ->
                     guarded {
-                        val next = when (state.resizeMode) {
-                            ResizeMode.FIT -> ResizeMode.FILL
-                            ResizeMode.FILL -> ResizeMode.SIXTEEN_NINE
-                            ResizeMode.SIXTEEN_NINE -> ResizeMode.FIT
-                        }
-                        controller.setResizeMode(next)
-                        showToast(
-                            "Scale: " + when (next) {
-                                ResizeMode.FIT -> "Fit"
-                                ResizeMode.FILL -> "Fill"
-                                ResizeMode.SIXTEEN_NINE -> "16:9"
-                            }
-                        )
+                        controller.setResizeMode(mode)
+                        // Old zoom/pan would be meaningless in the new frame.
+                        zoom = 1f
+                        panX = 0f
+                        panY = 0f
+                        showToast("Aspect: ${mode.label}")
                     }
                 },
                 onRotate = { toggleOrientation() },
@@ -1276,7 +1289,7 @@ private fun BottomControls(
     onScrubInteraction: () -> Unit,
     onSpeedCycle: () -> Unit,
     onPictureInPicture: () -> Unit,
-    onCycleAspect: () -> Unit,
+    onSelectAspect: (ResizeMode) -> Unit,
     onRotate: () -> Unit,
     zoom: Float,
     onResetZoom: () -> Unit
@@ -1502,7 +1515,39 @@ private fun BottomControls(
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
                 PlayerUtilButton(Icons.Rounded.PictureInPictureAlt, "Picture-in-Picture", onPictureInPicture)
-                PlayerUtilButton(Icons.Rounded.AspectRatio, "Aspect ratio", onCycleAspect)
+                var aspectMenu by remember { mutableStateOf(false) }
+                Box {
+                    PlayerUtilButton(
+                        Icons.Rounded.AspectRatio,
+                        "Aspect ratio",
+                        onClick = { aspectMenu = true }
+                    )
+                    DropdownMenu(
+                        expanded = aspectMenu,
+                        onDismissRequest = { aspectMenu = false },
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        ResizeMode.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = mode.label,
+                                        color = if (mode == state.resizeMode) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        }
+                                    )
+                                },
+                                onClick = {
+                                    aspectMenu = false
+                                    onSelectAspect(mode)
+                                }
+                            )
+                        }
+                    }
+                }
                 PlayerUtilButton(Icons.Rounded.ScreenRotation, "Rotate", onRotate)
             }
         }

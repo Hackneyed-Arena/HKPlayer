@@ -376,7 +376,7 @@ class ExoPlayerController(
                 view.resizeMode = when (playerState.resizeMode) {
                     ResizeMode.FIT -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                     ResizeMode.FILL -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    ResizeMode.SIXTEEN_NINE -> AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH
+                    else -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 }
             }
         )

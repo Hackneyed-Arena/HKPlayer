@@ -5,7 +5,13 @@ import androidx.compose.ui.Modifier
 import kotlinx.coroutines.flow.StateFlow
 
 /** How the video surface maps the picture into the viewport. */
-enum class ResizeMode { FIT, FILL, SIXTEEN_NINE }
+enum class ResizeMode(val label: String) {
+    FIT("Fit"),
+    FILL("Fill (crop)"),
+    SIXTEEN_NINE("16:9"),
+    FOUR_THREE("4:3"),
+    ONE_ONE("1:1")
+}
 
 /** One selectable audio or subtitle track. */
 data class TrackOption(

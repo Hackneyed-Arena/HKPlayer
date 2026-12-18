@@ -408,16 +408,12 @@ class MpvPlayerController(
                 MPVLib.setPropertyBoolean("keepaspect", true)
             }
 
-            ResizeMode.FILL -> {
+            else -> {
+                // Fill / aspect presets crop to the viewport instead of
+                // letterboxing (the viewport already has the target ratio).
                 MPVLib.setPropertyString("video-aspect-override", "-1")
                 MPVLib.setPropertyBoolean("keepaspect", true)
                 MPVLib.setPropertyDouble("panscan", 1.0)
-            }
-
-            ResizeMode.SIXTEEN_NINE -> {
-                MPVLib.setPropertyDouble("panscan", 0.0)
-                MPVLib.setPropertyBoolean("keepaspect", true)
-                MPVLib.setPropertyString("video-aspect-override", "16:9")
             }
         }
         _state.update { it.copy(resizeMode = mode) }
