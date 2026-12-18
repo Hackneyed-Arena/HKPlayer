@@ -1,6 +1,5 @@
 package com.hackneyed.hkplayer.data
 
-import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import java.util.Locale
@@ -46,7 +45,7 @@ object SubtitleMatcher {
 
     /** Lists subtitle documents in the chosen folder that match [videoName]. */
     fun findSidecarSubtitles(
-        context: Context,
+        context: android.content.Context,
         treeUri: Uri,
         videoName: String
     ): List<Uri> {
