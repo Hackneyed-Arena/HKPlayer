@@ -47,6 +47,12 @@ interface PlayerController {
     fun togglePlay()
     fun seekTo(positionMs: Long)
     fun seekBy(deltaMs: Long)
+
+    /**
+     * Seek while scrubbing (slider / swipe). Backends may land on a nearby
+     * keyframe for speed; defaults to an exact [seekTo].
+     */
+    fun scrubTo(positionMs: Long) = seekTo(positionMs)
     fun setSpeed(speed: Float)
     fun setResizeMode(mode: ResizeMode)
 

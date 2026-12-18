@@ -47,7 +47,18 @@ class FallbackPlayerController(
         activeController.value = controller
         activeJob = scope.launch {
             controller.state.collect { snapshot ->
-                _state.value = snapshot
+                _state.update { previous ->
+                    if (snapshot.durationMs > 0) {
+                        snapshot
+                    } else {
+                        // The new backend has not loaded yet: keep the last
+                        // known timing so the UI does not flash 00:00.
+                        snapshot.copy(
+                            positionMs = previous.positionMs,
+                            durationMs = previous.durationMs
+                        )
+                    }
+                }
                 if (snapshot.positionMs > 0) lastPositionMs = snapshot.positionMs
                 if (snapshot.errorMessage != null && !usingFallback && !released) {
                     switchToFallback(lastPositionMs)
@@ -68,15 +79,25 @@ class FallbackPlayerController(
 
     override fun togglePlay() = activeController.value?.togglePlay() ?: Unit
 
-    override fun seekTo(positionMs: Long) {
-        val active = activeController.value ?: return
+    /**
+     * Returns the backend that can seek this media, handing over to mpv when
+     * ExoPlayer cannot seek the current file.
+     */
+    private fun seekableBackend(positionMs: Long): PlayerController? {
+        val active = activeController.value ?: return null
         if (!usingFallback && !_state.value.isSeekable) {
-            // ExoPlayer cannot seek this file: hand over to mpv at the target.
             switchToFallback(positionMs)
-            activeController.value?.seekTo(positionMs)
-        } else {
-            active.seekTo(positionMs)
+            return activeController.value
         }
+        return active
+    }
+
+    override fun seekTo(positionMs: Long) {
+        seekableBackend(positionMs)?.seekTo(positionMs)
+    }
+
+    override fun scrubTo(positionMs: Long) {
+        seekableBackend(positionMs)?.scrubTo(positionMs)
     }
 
     override fun seekBy(deltaMs: Long) {

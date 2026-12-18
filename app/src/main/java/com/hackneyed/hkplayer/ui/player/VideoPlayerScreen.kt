@@ -532,7 +532,7 @@ fun VideoPlayerScreen(
                 onSeek = { fraction ->
                     guarded {
                         val duration = state.durationMs
-                        if (duration > 0) controller.seekTo((fraction * duration).toLong())
+                        if (duration > 0) controller.scrubTo((fraction * duration).toLong())
                     }
                 },
                 onScrubInteraction = { revealHud() },
@@ -1215,7 +1215,7 @@ private fun playerGestureModifier(
                     }
                 },
                 onDragEnd = {
-                    if (mode == DragMode.SEEK && !latestLocked) controller.seekTo(seekTargetMs)
+                    if (mode == DragMode.SEEK && !latestLocked) controller.scrubTo(seekTargetMs)
                     mode = null
                     latestIndicator(null)
                 },

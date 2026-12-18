@@ -32,7 +32,7 @@ class MpvPlayerController(
 ) : PlayerController {
 
     private val appContext = context.applicationContext
-    private val _state = MutableStateFlow(PlayerState(isSeekable = true))
+    private val _state = MutableStateFlow(PlayerState(isBuffering = false, isSeekable = true))
     override val state = _state.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -78,7 +78,8 @@ class MpvPlayerController(
                     _state.update { it.copy(isBuffering = false) }
                     pendingSeekMs?.let { target ->
                         pendingSeekMs = null
-                        MPVLib.command(arrayOf("seek", (target / 1000.0).toString(), "absolute"))
+                        // Keyframe seek keeps the handover fast on huge files.
+                        MPVLib.command(arrayOf("seek", (target / 1000.0).toString(), "absolute+keyframes"))
                     }
                     refreshTracks()
                     refreshMediaInfo()
@@ -222,6 +223,20 @@ class MpvPlayerController(
     override fun seekBy(deltaMs: Long) {
         if (released) return
         MPVLib.command(arrayOf("seek", (deltaMs / 1000.0).toString(), "relative"))
+    }
+
+    /**
+     * Scrubbing uses keyframe seeks: near-instant even on huge files, at the
+     * cost of landing on the closest keyframe instead of the exact frame.
+     */
+    override fun scrubTo(positionMs: Long) {
+        if (released) return
+        val duration = _state.value.durationMs
+        if (duration <= 0) {
+            pendingSeekMs = positionMs
+            return
+        }
+        MPVLib.command(arrayOf("seek", (positionMs / 1000.0).toString(), "absolute+keyframes"))
     }
 
     override fun setSpeed(speed: Float) {
