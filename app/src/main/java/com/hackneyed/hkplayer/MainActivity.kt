@@ -40,7 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -48,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -59,6 +59,7 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.hackneyed.hkplayer.data.MediaRepository
 import com.hackneyed.hkplayer.data.PlaybackStore
+import com.hackneyed.hkplayer.data.SettingsStore
 import com.hackneyed.hkplayer.data.VideoItem
 import com.hackneyed.hkplayer.data.VideoThumbnailFetcher
 import com.hackneyed.hkplayer.ui.allvideos.AllVideosScreen
@@ -69,6 +70,7 @@ import com.hackneyed.hkplayer.ui.folders.FoldersScreen
 import com.hackneyed.hkplayer.ui.foldervideos.FolderVideosScreen
 import com.hackneyed.hkplayer.ui.network.NetworkScreen
 import com.hackneyed.hkplayer.ui.player.VideoPlayerScreen
+import com.hackneyed.hkplayer.ui.settings.SettingsScreen
 import com.hackneyed.hkplayer.ui.theme.HKPlayerTheme
 
 class MainActivity : ComponentActivity() {
@@ -88,6 +90,7 @@ fun HKPlayerApp() {
     val context = LocalContext.current
     val repository = remember { MediaRepository(context) }
     val playbackStore = remember { PlaybackStore(context) }
+    val settingsStore = remember { SettingsStore(context) }
     val imageLoader = remember {
         ImageLoader.Builder(context)
             .components {
@@ -115,13 +118,21 @@ fun HKPlayerApp() {
         androidx.compose.runtime.CompositionLocalProvider(
             LocalThumbnailLoader provides imageLoader
         ) {
-            HKPlayerNavHost(repository = repository, playbackStore = playbackStore)
+            HKPlayerNavHost(
+                repository = repository,
+                playbackStore = playbackStore,
+                settingsStore = settingsStore
+            )
         }
     }
 }
 
 @Composable
-fun HKPlayerNavHost(repository: MediaRepository, playbackStore: PlaybackStore) {
+fun HKPlayerNavHost(
+    repository: MediaRepository,
+    playbackStore: PlaybackStore,
+    settingsStore: SettingsStore
+) {
     val navController = rememberNavController()
 
     fun openTab(tab: HomeTab) {
@@ -169,7 +180,15 @@ fun HKPlayerNavHost(repository: MediaRepository, playbackStore: PlaybackStore) {
                     navController.navigate(route)
                 },
                 onPlayVideo = { video, startMs -> openPlayer(video, startMs) },
+                onOpenSettings = { navController.navigate("settings") },
                 onSelectTab = ::openTab
+            )
+        }
+
+        composable("settings") {
+            SettingsScreen(
+                settingsStore = settingsStore,
+                onBack = { navController.popBackStack() }
             )
         }
 
@@ -265,6 +284,7 @@ fun HKPlayerNavHost(repository: MediaRepository, playbackStore: PlaybackStore) {
                     initialVideoWidth = initialWidth,
                     initialVideoHeight = initialHeight,
                     playbackStore = playbackStore,
+                    settingsStore = settingsStore,
                     onBack = { navController.popBackStack() }
                 )
             }

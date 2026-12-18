@@ -78,6 +78,7 @@ import com.hackneyed.hkplayer.data.MediaRepository
 import com.hackneyed.hkplayer.data.PlaybackStore
 import com.hackneyed.hkplayer.data.VideoItem
 import com.hackneyed.hkplayer.data.formatDuration
+import com.hackneyed.hkplayer.ui.components.AboutDialog
 import com.hackneyed.hkplayer.ui.components.FolderRow
 import com.hackneyed.hkplayer.ui.components.HkBottomNav
 import com.hackneyed.hkplayer.ui.components.HkIconButton
@@ -105,6 +106,7 @@ fun FoldersScreen(
     onOpenFolder: (FolderItem) -> Unit,
     onResumeVideo: (PlaybackStore.Entry) -> Unit,
     onPlayVideo: (VideoItem, Long) -> Unit,
+    onOpenSettings: () -> Unit,
     onSelectTab: (HomeTab) -> Unit
 ) {
     var folders by remember { mutableStateOf<List<FolderItem>>(emptyList()) }
@@ -115,6 +117,7 @@ fun FoldersScreen(
     var sort by rememberSaveable { mutableStateOf(FolderSort.NAME) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var overflowOpen by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val searchFocus = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -211,6 +214,7 @@ fun FoldersScreen(
                     DropdownMenu(
                         expanded = sortMenuOpen,
                         onDismissRequest = { sortMenuOpen = false },
+                        shape = RoundedCornerShape(12.dp),
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     ) {
                         FolderSort.entries.forEach { mode ->
@@ -241,6 +245,7 @@ fun FoldersScreen(
                     DropdownMenu(
                         expanded = overflowOpen,
                         onDismissRequest = { overflowOpen = false },
+                        shape = RoundedCornerShape(12.dp),
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     ) {
                         DropdownMenuItem(
@@ -252,8 +257,18 @@ fun FoldersScreen(
                             }
                         )
                         DropdownMenuItem(
+                            text = { Text("Settings") },
+                            onClick = {
+                                overflowOpen = false
+                                onOpenSettings()
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("About HK Player") },
-                            onClick = { overflowOpen = false }
+                            onClick = {
+                                overflowOpen = false
+                                showAbout = true
+                            }
                         )
                     }
                 }
@@ -387,6 +402,8 @@ fun FoldersScreen(
 
         // ---- Bottom navigation -------------------------------------------
         HkBottomNav(selected = HomeTab.FOLDERS, onSelect = onSelectTab)
+
+        if (showAbout) AboutDialog { showAbout = false }
     }
 }
 

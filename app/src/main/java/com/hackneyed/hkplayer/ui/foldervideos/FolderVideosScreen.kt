@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -263,6 +264,7 @@ fun FolderVideosScreen(
                             DropdownMenu(
                                 expanded = menuVideo?.id == video.id,
                                 onDismissRequest = { menuVideo = null },
+                                shape = RoundedCornerShape(12.dp),
                                 containerColor = MaterialTheme.colorScheme.surfaceContainer
                             ) {
                                 DropdownMenuItem(

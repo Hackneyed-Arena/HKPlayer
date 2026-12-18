@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.OnPictureInPictureModeChangedProvider
 import androidx.core.app.PictureInPictureModeChangedInfo
+import androidx.core.util.Consumer
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -97,6 +98,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hackneyed.hkplayer.data.PlaybackStore
+import com.hackneyed.hkplayer.data.SettingsStore
 import com.hackneyed.hkplayer.data.formatDuration
 import com.hackneyed.hkplayer.player.FallbackPlayerController
 import com.hackneyed.hkplayer.player.PlayerController
@@ -104,7 +106,6 @@ import com.hackneyed.hkplayer.player.PlayerState
 import com.hackneyed.hkplayer.player.ResizeMode
 import com.hackneyed.hkplayer.player.TrackOption
 import com.hackneyed.hkplayer.ui.components.HkIconButton
-import androidx.core.util.Consumer
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
@@ -119,6 +120,7 @@ fun VideoPlayerScreen(
     initialVideoWidth: Int = 0,
     initialVideoHeight: Int = 0,
     playbackStore: PlaybackStore,
+    settingsStore: SettingsStore,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -127,6 +129,7 @@ fun VideoPlayerScreen(
         FallbackPlayerController(context, videoUri, startMs)
     }
     val state by controller.state.collectAsStateWithLifecycle()
+    val appSettings by settingsStore.settings.collectAsStateWithLifecycle()
 
     var hudVisible by remember { mutableStateOf(true) }
     // Read only inside the auto-hide coroutine, so scrubbing does not
@@ -172,7 +175,7 @@ fun VideoPlayerScreen(
     val knownWidth = if (state.videoWidth > 0) state.videoWidth else initialVideoWidth
     val knownHeight = if (state.videoHeight > 0) state.videoHeight else initialVideoHeight
     LaunchedEffect(knownWidth, knownHeight) {
-        if (!autoOriented && knownWidth > 0 && knownHeight > 0) {
+        if (appSettings.autoRotateByVideo && !autoOriented && knownWidth > 0 && knownHeight > 0) {
             autoOriented = true
             activity?.requestedOrientation =
                 if (knownHeight > knownWidth) {
@@ -249,11 +252,11 @@ fun VideoPlayerScreen(
     val pipAspect = remember(state.videoWidth, state.videoHeight) {
         videoPipAspect(state.videoWidth, state.videoHeight)
     }
-    LaunchedEffect(state.isPlaying, pipAspect) {
+    LaunchedEffect(state.isPlaying, pipAspect, appSettings.autoPictureInPicture) {
         activity?.setPictureInPictureParams(
             android.app.PictureInPictureParams.Builder()
                 .setAspectRatio(pipAspect)
-                .setAutoEnterEnabled(state.isPlaying)
+                .setAutoEnterEnabled(state.isPlaying && appSettings.autoPictureInPicture)
                 .build()
         )
     }
@@ -377,7 +380,7 @@ fun VideoPlayerScreen(
                     interactionSource = tapInteraction,
                     indication = null
                 ) { toggleHud() }
-                .then(gestureModifier)
+                .then(if (appSettings.playerGestures) gestureModifier else Modifier)
         )
 
         if (state.errorMessage != null) {
@@ -413,7 +416,7 @@ fun VideoPlayerScreen(
                         interactionSource = scrimInteraction,
                         indication = null
                     ) { toggleHud() }
-                    .then(gestureModifier),
+                    .then(if (appSettings.playerGestures) gestureModifier else Modifier),
                 contentAlignment = Alignment.Center
             ) {
                 Row(
@@ -514,6 +517,7 @@ fun VideoPlayerScreen(
                     DropdownMenu(
                         expanded = overflowOpen,
                         onDismissRequest = { overflowOpen = false },
+                        shape = RoundedCornerShape(12.dp),
                         containerColor = MaterialTheme.colorScheme.surfaceContainer
                     ) {
                         DropdownMenuItem(
