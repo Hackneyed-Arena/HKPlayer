@@ -6,11 +6,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/** Which playback backend to use. */
+enum class EnginePreference(val label: String) {
+    AUTO("Automatic"),
+    EXOPLAYER("ExoPlayer"),
+    MPV("libmpv")
+}
+
 /** User-configurable behavior. New roadmap options live here. */
 data class AppSettings(
     val autoRotateByVideo: Boolean = true,
     val playerGestures: Boolean = true,
-    val autoPictureInPicture: Boolean = true
+    val autoPictureInPicture: Boolean = true,
+    val doubleTapSeek: Boolean = true,
+    val holdToSpeed: Boolean = true,
+    val enginePreference: EnginePreference = EnginePreference.AUTO
 )
 
 /** Persists [AppSettings] and exposes them as a hot [StateFlow]. */
@@ -29,13 +39,21 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_AUTO_ROTATE, next.autoRotateByVideo)
             .putBoolean(KEY_GESTURES, next.playerGestures)
             .putBoolean(KEY_AUTO_PIP, next.autoPictureInPicture)
+            .putBoolean(KEY_DOUBLE_TAP_SEEK, next.doubleTapSeek)
+            .putBoolean(KEY_HOLD_TO_SPEED, next.holdToSpeed)
+            .putString(KEY_ENGINE, next.enginePreference.name)
             .apply()
     }
 
     private fun load(): AppSettings = AppSettings(
         autoRotateByVideo = prefs.getBoolean(KEY_AUTO_ROTATE, true),
         playerGestures = prefs.getBoolean(KEY_GESTURES, true),
-        autoPictureInPicture = prefs.getBoolean(KEY_AUTO_PIP, true)
+        autoPictureInPicture = prefs.getBoolean(KEY_AUTO_PIP, true),
+        doubleTapSeek = prefs.getBoolean(KEY_DOUBLE_TAP_SEEK, true),
+        holdToSpeed = prefs.getBoolean(KEY_HOLD_TO_SPEED, true),
+        enginePreference = prefs.getString(KEY_ENGINE, null)
+            ?.let { name -> EnginePreference.entries.firstOrNull { it.name == name } }
+            ?: EnginePreference.AUTO
     )
 
     private companion object {
@@ -43,5 +61,8 @@ class SettingsStore(context: Context) {
         const val KEY_AUTO_ROTATE = "auto_rotate_by_video"
         const val KEY_GESTURES = "player_gestures"
         const val KEY_AUTO_PIP = "auto_picture_in_picture"
+        const val KEY_DOUBLE_TAP_SEEK = "double_tap_seek"
+        const val KEY_HOLD_TO_SPEED = "hold_to_speed"
+        const val KEY_ENGINE = "engine_preference"
     }
 }

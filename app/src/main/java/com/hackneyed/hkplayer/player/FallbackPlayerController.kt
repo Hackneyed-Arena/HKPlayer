@@ -2,6 +2,7 @@ package com.hackneyed.hkplayer.player
 
 import android.content.Context
 import android.net.Uri
+import com.hackneyed.hkplayer.data.EnginePreference
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -24,8 +25,11 @@ import kotlinx.coroutines.launch
 class FallbackPlayerController(
     private val context: Context,
     private val mediaUri: Uri,
-    startPositionMs: Long = 0L
+    startPositionMs: Long = 0L,
+    preferredEngine: EnginePreference = EnginePreference.AUTO
 ) : PlayerController {
+
+    private val allowFallback = preferredEngine == EnginePreference.AUTO
 
     private val _state = MutableStateFlow(PlayerState())
     override val state = _state.asStateFlow()
@@ -38,7 +42,12 @@ class FallbackPlayerController(
     private var released = false
 
     init {
-        bind(ExoPlayerController(context, mediaUri, startPositionMs))
+        if (preferredEngine == EnginePreference.MPV) {
+            usingFallback = true
+            bind(MpvPlayerController(context, mediaUri, startPositionMs))
+        } else {
+            bind(ExoPlayerController(context, mediaUri, startPositionMs))
+        }
     }
 
     private fun bind(controller: PlayerController) {
@@ -60,7 +69,7 @@ class FallbackPlayerController(
                     }
                 }
                 if (snapshot.positionMs > 0) lastPositionMs = snapshot.positionMs
-                if (snapshot.errorMessage != null && !usingFallback && !released) {
+                if (snapshot.errorMessage != null && allowFallback && !usingFallback && !released) {
                     switchToFallback(lastPositionMs)
                 }
             }
@@ -85,7 +94,7 @@ class FallbackPlayerController(
      */
     private fun seekableBackend(positionMs: Long): PlayerController? {
         val active = activeController.value ?: return null
-        if (!usingFallback && !_state.value.isSeekable) {
+        if (allowFallback && !usingFallback && !_state.value.isSeekable) {
             switchToFallback(positionMs)
             return activeController.value
         }
@@ -106,6 +115,8 @@ class FallbackPlayerController(
     }
 
     override fun setSpeed(speed: Float) = activeController.value?.setSpeed(speed) ?: Unit
+
+    override fun setMuted(muted: Boolean) = activeController.value?.setMuted(muted) ?: Unit
 
     override fun setResizeMode(mode: ResizeMode) {
         activeController.value?.setResizeMode(mode)

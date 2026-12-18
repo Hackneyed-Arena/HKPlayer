@@ -80,7 +80,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -126,7 +135,12 @@ fun VideoPlayerScreen(
     val context = LocalContext.current
     val activity = remember(context) { context.findActivity() }
     val controller: PlayerController = remember(videoUri) {
-        FallbackPlayerController(context, videoUri, startMs)
+        FallbackPlayerController(
+            context,
+            videoUri,
+            startMs,
+            preferredEngine = settingsStore.settings.value.enginePreference
+        )
     }
     val state by controller.state.collectAsStateWithLifecycle()
     val appSettings by settingsStore.settings.collectAsStateWithLifecycle()
@@ -224,6 +238,84 @@ fun VideoPlayerScreen(
         guarded {
             controller.seekBy(deltaMs)
             revealHud()
+        }
+    }
+
+    fun toggleOrientation() {
+        guarded {
+            autoOriented = true
+            activity?.let { act ->
+                val landscape =
+                    act.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+                act.requestedOrientation = if (landscape) {
+                    ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
+            }
+        }
+    }
+
+    // Keyboard: Space play/pause, arrows seek/volume, M mute, F rotate.
+    val audioManager = remember(context) {
+        context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+    var muted by remember { mutableStateOf(false) }
+    val keyboardFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { keyboardFocus.requestFocus() }
+    fun adjustVolume(direction: Int) {
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        audioManager.setStreamVolume(
+            AudioManager.STREAM_MUSIC,
+            (current + direction).coerceIn(0, max),
+            0
+        )
+    }
+    fun handleKey(event: androidx.compose.ui.input.key.KeyEvent): Boolean {
+        if (event.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return false
+        return when (event.key) {
+            androidx.compose.ui.input.key.Key.Spacebar -> {
+                guarded { controller.togglePlay() }
+                revealHud()
+                true
+            }
+
+            androidx.compose.ui.input.key.Key.DirectionLeft -> {
+                seekGuarded(-10_000)
+                true
+            }
+
+            androidx.compose.ui.input.key.Key.DirectionRight -> {
+                seekGuarded(10_000)
+                true
+            }
+
+            androidx.compose.ui.input.key.Key.DirectionUp -> {
+                adjustVolume(1)
+                true
+            }
+
+            androidx.compose.ui.input.key.Key.DirectionDown -> {
+                adjustVolume(-1)
+                true
+            }
+
+            androidx.compose.ui.input.key.Key.M -> {
+                guarded {
+                    muted = !muted
+                    controller.setMuted(muted)
+                    showToast(if (muted) "Muted" else "Unmuted")
+                }
+                true
+            }
+
+            androidx.compose.ui.input.key.Key.F -> {
+                toggleOrientation()
+                true
+            }
+
+            else -> false
         }
     }
 
@@ -352,7 +444,14 @@ fun VideoPlayerScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(keyboardFocus)
+            .focusable()
+            .onKeyEvent { event -> handleKey(event) }
+    ) {
 
         // ---- Video viewport (centered 16:9 landscape frame) --------------
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -532,6 +631,17 @@ fun VideoPlayerScreen(
                             enabled = false
                         )
                         DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = "Engine: ${state.engineName.ifBlank { "ExoPlayer" }}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            onClick = {},
+                            enabled = false
+                        )
+                        DropdownMenuItem(
                             text = { Text("Play from start") },
                             onClick = {
                                 overflowOpen = false
@@ -606,21 +716,7 @@ fun VideoPlayerScreen(
                         )
                     }
                 },
-                onRotate = {
-                    guarded {
-                        autoOriented = true
-                        activity?.let { act ->
-                            val landscape =
-                                act.resources.configuration.orientation ==
-                                    Configuration.ORIENTATION_LANDSCAPE
-                            act.requestedOrientation = if (landscape) {
-                                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                            } else {
-                                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                            }
-                        }
-                    }
-                }
+                onRotate = { toggleOrientation() }
             )
         }
 

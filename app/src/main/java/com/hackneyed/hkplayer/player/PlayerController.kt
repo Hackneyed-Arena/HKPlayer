@@ -31,6 +31,7 @@ data class PlayerState(
     val videoHeight: Int = 0,
     val audioCodec: String? = null,
     val audioSampleRate: Int = 0,
+    val engineName: String = "",
     val errorMessage: String? = null
 )
 
@@ -55,6 +56,9 @@ interface PlayerController {
     fun scrubTo(positionMs: Long) = seekTo(positionMs)
     fun setSpeed(speed: Float)
     fun setResizeMode(mode: ResizeMode)
+
+    /** Mute or unmute output without losing the volume level. */
+    fun setMuted(muted: Boolean) {}
 
     /** Select an audio track by [TrackOption.id], or null for the default. */
     fun selectAudioTrack(id: String?)

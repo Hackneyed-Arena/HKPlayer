@@ -165,6 +165,7 @@ class ExoPlayerController(
                 subtitleTracks = subtitles,
                 subtitlesEnabled = subtitles.any { track -> track.selected },
                 videoCodec = videoCodec,
+                engineName = "ExoPlayer",
                 videoWidth = effectiveWidth,
                 videoHeight = effectiveHeight,
                 audioCodec = audioCodec,
@@ -194,6 +195,10 @@ class ExoPlayerController(
     override fun setSpeed(speed: Float) {
         player.setPlaybackSpeed(speed)
         refresh()
+    }
+
+    override fun setMuted(muted: Boolean) {
+        player.volume = if (muted) 0f else 1f
     }
 
     override fun setResizeMode(mode: ResizeMode) {

@@ -32,7 +32,7 @@ class MpvPlayerController(
 ) : PlayerController {
 
     private val appContext = context.applicationContext
-    private val _state = MutableStateFlow(PlayerState(isBuffering = false, isSeekable = true))
+    private val _state = MutableStateFlow(PlayerState(isBuffering = false, isSeekable = true, engineName = "libmpv"))
     override val state = _state.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -241,6 +241,10 @@ class MpvPlayerController(
 
     override fun setSpeed(speed: Float) {
         if (!released) MPVLib.setPropertyDouble("speed", speed.toDouble())
+    }
+
+    override fun setMuted(muted: Boolean) {
+        if (!released) MPVLib.setPropertyBoolean("mute", muted)
     }
 
     override fun setResizeMode(mode: ResizeMode) {

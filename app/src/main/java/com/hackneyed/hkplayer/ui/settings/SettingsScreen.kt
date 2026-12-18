@@ -3,6 +3,7 @@ package com.hackneyed.hkplayer.ui.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +19,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -100,6 +103,24 @@ fun SettingsScreen(
                 )
                 RowDivider()
                 SettingSwitchRow(
+                    title = "Double-tap to seek",
+                    description = "Double-tap the left or right side of the video",
+                    checked = settings.doubleTapSeek,
+                    onCheckedChange = { value ->
+                        settingsStore.update { it.copy(doubleTapSeek = value) }
+                    }
+                )
+                RowDivider()
+                SettingSwitchRow(
+                    title = "Hold for 2x speed",
+                    description = "Press and hold the video for temporary 2x playback",
+                    checked = settings.holdToSpeed,
+                    onCheckedChange = { value ->
+                        settingsStore.update { it.copy(holdToSpeed = value) }
+                    }
+                )
+                RowDivider()
+                SettingSwitchRow(
                     title = "Auto picture-in-picture",
                     description = "Enter PiP when leaving the app during playback",
                     checked = settings.autoPictureInPicture,
@@ -107,6 +128,55 @@ fun SettingsScreen(
                         settingsStore.update { it.copy(autoPictureInPicture = value) }
                     }
                 )
+            }
+
+            SettingsCard {
+                var engineMenu by remember { mutableStateOf(false) }
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { engineMenu = true }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Playback engine",
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Automatic falls back to libmpv when ExoPlayer can't play or seek",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = settings.enginePreference.label,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 12.dp)
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = engineMenu,
+                        onDismissRequest = { engineMenu = false },
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        com.hackneyed.hkplayer.data.EnginePreference.entries.forEach { engine ->
+                            DropdownMenuItem(
+                                text = { Text(engine.label) },
+                                onClick = {
+                                    settingsStore.update { it.copy(enginePreference = engine) }
+                                    engineMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
             }
 
             SectionLabel("App")
