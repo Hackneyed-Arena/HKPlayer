@@ -473,14 +473,13 @@ class MpvPlayerController(
             factory = { ctx ->
                 SurfaceView(ctx).apply {
                     holder.addCallback(object : SurfaceHolder.Callback {
-                        private var lastWidth = 0
-                        private var lastHeight = 0
-
                         override fun surfaceCreated(holder: SurfaceHolder) {
                             if (released) return
                             MPVLib.attachSurface(holder.surface)
-                            lastWidth = holder.surfaceFrame.width()
-                            lastHeight = holder.surfaceFrame.height()
+                            // Re-enable the VO; it is switched off while the
+                            // surface is gone (see surfaceDestroyed).
+                            runCatching { MPVLib.setPropertyString("force-window", "yes") }
+                            runCatching { MPVLib.setPropertyString("vo", "gpu") }
                             updateSurfaceSize(holder)
                             loadFileIfNeeded()
                         }
@@ -492,21 +491,17 @@ class MpvPlayerController(
                             height: Int
                         ) {
                             if (released) return
-                            // mpv keeps rendering with the geometry it was last
-                            // told about; after a resize (e.g. rotation) the EGL
-                            // window must be rebound or the picture is garbled.
-                            val resized = width != lastWidth || height != lastHeight
-                            if (resized) {
-                                lastWidth = width
-                                lastHeight = height
-                                MPVLib.detachSurface()
-                                MPVLib.attachSurface(holder.surface)
-                            }
                             updateSurfaceSize(holder)
                         }
 
                         override fun surfaceDestroyed(holder: SurfaceHolder) {
-                            if (!released) MPVLib.detachSurface()
+                            if (released) return
+                            // Stop the VO before dropping the surface, or it
+                            // keeps rendering into the abandoned buffer queue
+                            // (black picture with audio still playing).
+                            runCatching { MPVLib.setPropertyString("vo", "null") }
+                            runCatching { MPVLib.setPropertyString("force-window", "no") }
+                            MPVLib.detachSurface()
                         }
                     })
                 }
