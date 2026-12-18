@@ -817,6 +817,7 @@ private fun BottomControls(
                         )
                         Box(
                             modifier = Modifier
+                                .align(Alignment.CenterStart)
                                 .fillMaxWidth(sliderState.value.coerceIn(0f, 1f))
                                 .height(4.dp)
                                 .clip(CircleShape)
