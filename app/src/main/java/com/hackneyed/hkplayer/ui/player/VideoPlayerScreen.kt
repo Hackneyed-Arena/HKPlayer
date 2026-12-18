@@ -52,8 +52,8 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.VolumeOff
-import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -1184,8 +1184,8 @@ private fun playerGestureModifier(
                             audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, index, 0)
                             latestIndicator(
                                 GestureIndicator(
-                                    icon = if (index == 0) Icons.Rounded.VolumeOff
-                                    else Icons.Rounded.VolumeUp,
+                                    icon = if (index == 0) Icons.AutoMirrored.Rounded.VolumeOff
+                                    else Icons.AutoMirrored.Rounded.VolumeUp,
                                     text = "${index * 100 / maxVolume}%"
                                 )
                             )
