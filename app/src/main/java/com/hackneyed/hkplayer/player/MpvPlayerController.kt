@@ -1,7 +1,11 @@
 package com.hackneyed.hkplayer.player
 
 import android.content.Context
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -78,6 +82,52 @@ class MpvPlayerController(
     private var mpvFd: ParcelFileDescriptor? = null
     private var mediaTarget: String = ""
     private var loadRequested = false
+
+    // Audio focus: pause for calls / other players, duck for notifications.
+    private val audioManager =
+        appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private var resumeOnFocusGain = false
+    private var ducked = false
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        if (released) return@OnAudioFocusChangeListener
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                resumeOnFocusGain = false
+                pause()
+            }
+
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                resumeOnFocusGain = MPVLib.getPropertyBoolean("pause") != true
+                pause()
+            }
+
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                ducked = true
+                MPVLib.setPropertyDouble("volume", PlaybackStyle.volumeBoost * 100.0 * 0.3)
+            }
+
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                if (ducked) {
+                    ducked = false
+                    MPVLib.setPropertyDouble("volume", PlaybackStyle.volumeBoost * 100.0)
+                }
+                if (resumeOnFocusGain) {
+                    resumeOnFocusGain = false
+                    play()
+                }
+            }
+        }
+    }
+    private val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+        .setAudioAttributes(
+            android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
+                .build()
+        )
+        .setWillPauseWhenDucked(true)
+        .setOnAudioFocusChangeListener(focusListener, Handler(Looper.getMainLooper()))
+        .build()
 
     private fun loadFileIfNeeded() {
         if (loadRequested || released) return
@@ -167,6 +217,7 @@ class MpvPlayerController(
         MPVLib.setOptionString("demuxer-max-bytes", "64MiB")
         MPVLib.init()
         MpvEngine.instanceCreated()
+        runCatching { audioManager.requestAudioFocus(focusRequest) }
         MPVLib.addObserver(observer)
         MPVLib.observeProperty("track-list", MPVLib.MPV_FORMAT_NONE)
         // mpv cannot open content:// URIs through this JNI wrapper, so hand it
@@ -397,6 +448,7 @@ class MpvPlayerController(
         MPVLib.removeObserver(observer)
         MPVLib.command(arrayOf("stop"))
         MPVLib.destroy()
+        runCatching { audioManager.abandonAudioFocusRequest(focusRequest) }
         MpvEngine.instanceDestroyed()
         // mpv owns the duplicated fd once playback stops; closing it again is
         // harmless but may report EBADF.

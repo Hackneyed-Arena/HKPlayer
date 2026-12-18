@@ -56,6 +56,14 @@ class ExoPlayerController(
             // DTS, ...) only for formats the platform cannot decode.
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
     ).build().apply {
+        // Let ExoPlayer handle audio focus (pause on loss, duck when asked).
+        setAudioAttributes(
+            androidx.media3.common.AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            true
+        )
         if (mediaUri.scheme == "rtsp" || mediaUri.scheme == "rtsps") {
             setMediaSource(RtspMediaSource.Factory().createMediaSource(MediaItem.fromUri(mediaUri)))
         } else {
