@@ -48,6 +48,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -63,6 +64,7 @@ import com.hackneyed.hkplayer.data.SettingsStore
 import com.hackneyed.hkplayer.data.StreamHistoryStore
 import com.hackneyed.hkplayer.data.VideoItem
 import com.hackneyed.hkplayer.data.VideoThumbnailFetcher
+import com.hackneyed.hkplayer.player.PlaybackStyle
 import com.hackneyed.hkplayer.ui.allvideos.AllVideosScreen
 import com.hackneyed.hkplayer.ui.components.HomeTab
 import com.hackneyed.hkplayer.ui.components.LocalThumbnailLoader
@@ -118,6 +120,12 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
             }
             .crossfade(false)
             .build()
+    }
+
+    val appSettings by settingsStore.settings.collectAsStateWithLifecycle()
+    LaunchedEffect(appSettings) {
+        PlaybackStyle.subtitleScale = appSettings.subtitleScale
+        PlaybackStyle.subtitlePosition = appSettings.subtitlePosition
     }
 
     MediaPermissionGate {

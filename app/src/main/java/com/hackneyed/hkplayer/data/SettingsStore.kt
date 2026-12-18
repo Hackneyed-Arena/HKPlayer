@@ -20,7 +20,9 @@ data class AppSettings(
     val autoPictureInPicture: Boolean = true,
     val doubleTapSeek: Boolean = true,
     val holdToSpeed: Boolean = true,
-    val enginePreference: EnginePreference = EnginePreference.AUTO
+    val enginePreference: EnginePreference = EnginePreference.AUTO,
+    val subtitleScale: Float = 1f,
+    val subtitlePosition: Int = 1
 )
 
 /** Persists [AppSettings] and exposes them as a hot [StateFlow]. */
@@ -42,6 +44,8 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_DOUBLE_TAP_SEEK, next.doubleTapSeek)
             .putBoolean(KEY_HOLD_TO_SPEED, next.holdToSpeed)
             .putString(KEY_ENGINE, next.enginePreference.name)
+            .putFloat(KEY_SUB_SCALE, next.subtitleScale)
+            .putInt(KEY_SUB_POS, next.subtitlePosition)
             .apply()
     }
 
@@ -53,7 +57,9 @@ class SettingsStore(context: Context) {
         holdToSpeed = prefs.getBoolean(KEY_HOLD_TO_SPEED, true),
         enginePreference = prefs.getString(KEY_ENGINE, null)
             ?.let { name -> EnginePreference.entries.firstOrNull { it.name == name } }
-            ?: EnginePreference.AUTO
+            ?: EnginePreference.AUTO,
+        subtitleScale = prefs.getFloat(KEY_SUB_SCALE, 1f),
+        subtitlePosition = prefs.getInt(KEY_SUB_POS, 1)
     )
 
     private companion object {
@@ -64,5 +70,7 @@ class SettingsStore(context: Context) {
         const val KEY_DOUBLE_TAP_SEEK = "double_tap_seek"
         const val KEY_HOLD_TO_SPEED = "hold_to_speed"
         const val KEY_ENGINE = "engine_preference"
+        const val KEY_SUB_SCALE = "subtitle_scale"
+        const val KEY_SUB_POS = "subtitle_position"
     }
 }

@@ -118,6 +118,18 @@ class MpvPlayerController(
         // Don't route plain http(s) streams through youtube-dl.
         MPVLib.setOptionString("ytdl", "no")
         MPVLib.setOptionString("msg-level", "all=warn")
+        MPVLib.setOptionString(
+            "sub-font-size",
+            (55 * PlaybackStyle.subtitleScale).toInt().toString()
+        )
+        MPVLib.setOptionString(
+            "sub-pos",
+            when (PlaybackStyle.subtitlePosition) {
+                0 -> "96"
+                2 -> "82"
+                else -> "90"
+            }
+        )
         // Software Dolby decoding + FUSE-backed reads need a little slack to
         // avoid audio underruns.
         MPVLib.setOptionString("audio-buffer", "0.5")

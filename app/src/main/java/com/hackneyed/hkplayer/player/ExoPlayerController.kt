@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -296,16 +297,28 @@ class ExoPlayerController(
                     player = this@ExoPlayerController.player
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
                     setBackgroundColor(AndroidColor.BLACK)
-                    subtitleView?.setStyle(
-                        CaptionStyleCompat(
-                            AndroidColor.WHITE,
-                            AndroidColor.TRANSPARENT,
-                            AndroidColor.TRANSPARENT,
-                            CaptionStyleCompat.EDGE_TYPE_NONE,
-                            AndroidColor.WHITE,
-                            null
+                    subtitleView?.apply {
+                        setStyle(
+                            CaptionStyleCompat(
+                                AndroidColor.WHITE,
+                                AndroidColor.TRANSPARENT,
+                                AndroidColor.TRANSPARENT,
+                                CaptionStyleCompat.EDGE_TYPE_NONE,
+                                AndroidColor.WHITE,
+                                null
+                            )
                         )
-                    )
+                        setFractionalTextSize(
+                            SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * PlaybackStyle.subtitleScale
+                        )
+                        setBottomPaddingFraction(
+                            when (PlaybackStyle.subtitlePosition) {
+                                0 -> 0.03f
+                                2 -> 0.16f
+                                else -> SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION
+                            }
+                        )
+                    }
                 }
             },
             update = { view ->

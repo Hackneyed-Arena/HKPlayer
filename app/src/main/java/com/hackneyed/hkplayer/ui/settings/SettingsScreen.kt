@@ -126,6 +126,89 @@ fun SettingsScreen(
             }
 
             SettingsCard {
+                var sizeMenu by remember { mutableStateOf(false) }
+                var positionMenu by remember { mutableStateOf(false) }
+                val sizeOptions = listOf(0.85f to "Small", 1f to "Default", 1.3f to "Large")
+                val positionOptions = listOf(0 to "Low", 1 to "Default", 2 to "High")
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { sizeMenu = true }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Subtitle size",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = sizeOptions.firstOrNull { it.first == settings.subtitleScale }?.second
+                                ?: "Default",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = sizeMenu,
+                        onDismissRequest = { sizeMenu = false },
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        sizeOptions.forEach { (scale, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    settingsStore.update { it.copy(subtitleScale = scale) }
+                                    sizeMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { positionMenu = true }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Subtitle position",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = positionOptions.firstOrNull { it.first == settings.subtitlePosition }?.second
+                                ?: "Default",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = positionMenu,
+                        onDismissRequest = { positionMenu = false },
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        positionOptions.forEach { (position, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    settingsStore.update { it.copy(subtitlePosition = position) }
+                                    positionMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            SettingsCard {
                 var engineMenu by remember { mutableStateOf(false) }
                 Box {
                     Row(
