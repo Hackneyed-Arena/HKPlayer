@@ -71,7 +71,8 @@ class MediaRepository(context: Context) {
             "date_added",
             "bucket_id",
             "bucket_display_name",
-            "relative_path"
+            "relative_path",
+            "mime_type"
         )
         val sortOrder = "date_added DESC"
 
@@ -90,6 +91,7 @@ class MediaRepository(context: Context) {
                 val bucketIdCol = cursor.getColumnIndex("bucket_id")
                 val bucketNameCol = cursor.getColumnIndex("bucket_display_name")
                 val pathCol = cursor.getColumnIndex("relative_path")
+                val mimeCol = cursor.getColumnIndex("mime_type")
 
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(idCol)
@@ -107,7 +109,8 @@ class MediaRepository(context: Context) {
                         dateAdded = if (dateCol >= 0) cursor.getLong(dateCol) else 0L,
                         bucketId = bucketId,
                         bucketName = bucketName,
-                        relativePath = if (pathCol >= 0) cursor.getString(pathCol) ?: "" else ""
+                        relativePath = if (pathCol >= 0) cursor.getString(pathCol) ?: "" else "",
+                        mimeType = if (mimeCol >= 0) cursor.getString(mimeCol) ?: "" else ""
                     )
                 }
             }

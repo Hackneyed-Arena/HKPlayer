@@ -42,7 +42,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.hackneyed.hkplayer.data.FolderItem
 import com.hackneyed.hkplayer.data.VideoItem
+import com.hackneyed.hkplayer.data.codecLabel
+import com.hackneyed.hkplayer.data.containerLabel
 import com.hackneyed.hkplayer.data.formatDuration
+import com.hackneyed.hkplayer.data.hdrLabel
 import com.hackneyed.hkplayer.data.resolutionLabel
 import com.hackneyed.hkplayer.data.formatBytes
 
@@ -174,6 +177,9 @@ fun VideoRow(
                 modifier = Modifier.padding(top = 6.dp)
             ) {
                 ResolutionBadge(resolutionLabel(video.width, video.height))
+                containerLabel(video.mimeType, video.displayName)?.let { ResolutionBadge(it) }
+                codecLabel(video.displayName)?.let { ResolutionBadge(it) }
+                hdrLabel(video.displayName)?.let { ResolutionBadge(it) }
                 Text(
                     text = formatBytes(video.sizeBytes),
                     fontSize = 11.sp,
@@ -226,7 +232,13 @@ fun VideoGridCard(
             modifier = Modifier.padding(top = 6.dp, start = 2.dp)
         )
         Text(
-            text = "${resolutionLabel(video.width, video.height)} • ${formatBytes(video.sizeBytes)}",
+            text = listOfNotNull(
+                resolutionLabel(video.width, video.height),
+                containerLabel(video.mimeType, video.displayName),
+                codecLabel(video.displayName),
+                hdrLabel(video.displayName),
+                formatBytes(video.sizeBytes)
+            ).joinToString(" • "),
             fontSize = 11.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 2.dp, start = 2.dp, bottom = 2.dp)

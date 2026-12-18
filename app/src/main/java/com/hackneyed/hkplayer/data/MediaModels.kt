@@ -15,7 +15,8 @@ data class VideoItem(
     val dateAdded: Long,
     val bucketId: Long,
     val bucketName: String,
-    val relativePath: String
+    val relativePath: String,
+    val mimeType: String = ""
 )
 
 /** A MediaStore bucket (folder) containing one or more videos. */
@@ -70,5 +71,49 @@ fun resolutionLabel(width: Int, height: Int): String {
         short >= 480 -> "480p"
         short > 0 -> "${short}p"
         else -> "SD"
+    }
+}
+
+/** Container name from the MediaStore MIME type, falling back to the extension. */
+fun containerLabel(mimeType: String, displayName: String): String? {
+    val fromMime = when (mimeType.substringBefore(';').trim().lowercase()) {
+        "video/mp4" -> "MP4"
+        "video/x-matroska" -> "MKV"
+        "video/webm" -> "WEBM"
+        "video/quicktime" -> "MOV"
+        "video/mp2t" -> "TS"
+        "video/3gpp" -> "3GP"
+        "video/x-msvideo" -> "AVI"
+        "video/x-flv" -> "FLV"
+        else -> null
+    }
+    if (fromMime != null) return fromMime
+    val extension = displayName.substringAfterLast('.', "").uppercase(Locale.US)
+    return extension.takeIf {
+        it in setOf("MKV", "MP4", "M4V", "WEBM", "MOV", "TS", "M2TS", "AVI", "3GP", "FLV")
+    }
+}
+
+/** Best-effort codec badge from the file name (MediaStore has no codec column). */
+fun codecLabel(displayName: String): String? {
+    val name = displayName.lowercase(Locale.US)
+    return when {
+        "av1" in name -> "AV1"
+        "hevc" in name || "h.265" in name || "h265" in name || "x265" in name -> "H.265"
+        "h.264" in name || "h264" in name || "x264" in name || "avc" in name -> "H.264"
+        "vp9" in name -> "VP9"
+        "vp8" in name -> "VP8"
+        else -> null
+    }
+}
+
+/** HDR badge from the file name, e.g. HDR10, Dolby Vision or HLG. */
+fun hdrLabel(displayName: String): String? {
+    val name = displayName.lowercase(Locale.US)
+    return when {
+        "dolby vision" in name || ".dv." in name || ".dv-" in name || "dovi" in name -> "DV"
+        "hdr10+" in name -> "HDR10+"
+        "hdr" in name || "hlg" in name || "pq" in name -> "HDR"
+        else -> null
     }
 }

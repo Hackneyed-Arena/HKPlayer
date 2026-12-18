@@ -62,8 +62,11 @@ import com.hackneyed.hkplayer.data.VideoItem
 import com.hackneyed.hkplayer.data.formatBytes
 import com.hackneyed.hkplayer.ui.components.HkIconButton
 import com.hackneyed.hkplayer.ui.components.OneUiHeader
+import com.hackneyed.hkplayer.ui.components.VideoFilter
+import com.hackneyed.hkplayer.ui.components.VideoFilterBar
 import com.hackneyed.hkplayer.ui.components.VideoGridCard
 import com.hackneyed.hkplayer.ui.components.VideoRow
+import com.hackneyed.hkplayer.ui.components.matchesVideoFilter
 import com.hackneyed.hkplayer.ui.components.nestedScrollConnection
 import com.hackneyed.hkplayer.ui.components.rememberCollapsibleHeaderState
 import com.hackneyed.hkplayer.ui.components.rememberDelayedLoading
@@ -82,6 +85,7 @@ fun FolderVideosScreen(
     var gridMode by rememberSaveable { mutableStateOf(false) }
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(VideoFilter.ALL) }
     var menuVideo by remember { mutableStateOf<VideoItem?>(null) }
     val focusManager = LocalFocusManager.current
     val searchFocus = remember { FocusRequester() }
@@ -108,9 +112,11 @@ fun FolderVideosScreen(
     }
 
     val playbackEntries by playbackStore.entries.collectAsStateWithLifecycle()
-    val visibleVideos = remember(videos, query) {
-        if (query.isBlank()) videos
-        else videos.filter { it.displayName.contains(query, ignoreCase = true) }
+    val visibleVideos = remember(videos, query, filter, playbackEntries) {
+        videos.filter { video ->
+            (query.isBlank() || video.displayName.contains(query, ignoreCase = true)) &&
+                matchesVideoFilter(video, playbackEntries[video.uri.toString()], filter)
+        }
     }
     val showLoading = rememberDelayedLoading(loading)
 
@@ -193,6 +199,12 @@ fun FolderVideosScreen(
                 }
             )
         }
+
+        VideoFilterBar(
+            selected = filter,
+            onSelect = { filter = it },
+            modifier = Modifier.padding(bottom = 6.dp)
+        )
 
         // ---- Content -----------------------------------------------------
         Box(modifier = Modifier.weight(1f)) {
