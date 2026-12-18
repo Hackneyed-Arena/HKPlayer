@@ -1,6 +1,7 @@
 package com.hackneyed.hkplayer.ui.settings
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,8 +27,10 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -41,11 +44,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hackneyed.hkplayer.data.SettingsStore
 import com.hackneyed.hkplayer.data.LibraryPrefs
+import com.hackneyed.hkplayer.data.AppLockStore
 import com.hackneyed.hkplayer.ui.components.AboutDialog
 import com.hackneyed.hkplayer.ui.components.HkIconButton
 import com.hackneyed.hkplayer.ui.components.TonalIconCircle
@@ -54,13 +61,27 @@ import com.hackneyed.hkplayer.ui.components.TonalIconCircle
 fun SettingsScreen(
     settingsStore: SettingsStore,
     libraryPrefs: LibraryPrefs,
+    appLock: AppLockStore,
     onBack: () -> Unit,
     onOpenHistory: () -> Unit
 ) {
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
     val hiddenFolders by libraryPrefs.hiddenFolders.collectAsStateWithLifecycle()
-    var showAbout by remember { mutableStateOf(false) }
     val context = LocalContext.current
+    var lockEnabled by remember { mutableStateOf(appLock.isEnabled()) }
+    var biometricEnabled by remember { mutableStateOf(appLock.isBiometricEnabled()) }
+    var showPinDialog by remember { mutableStateOf(false) }
+    var enableAfterPin by remember { mutableStateOf(false) }
+    var pinDraft by remember { mutableStateOf("") }
+    var pinConfirm by remember { mutableStateOf("") }
+    var pinError by remember { mutableStateOf<String?>(null) }
+    val biometricSupported = remember(context) {
+        val pm = context.packageManager
+        pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT) ||
+            pm.hasSystemFeature(PackageManager.FEATURE_FACE) ||
+            pm.hasSystemFeature(PackageManager.FEATURE_IRIS)
+    }
+    var showAbout by remember { mutableStateOf(false) }
     val subtitleFolderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -413,6 +434,71 @@ fun SettingsScreen(
                 }
             }
 
+            SectionLabel("Security")
+            SettingsCard {
+                SettingSwitchRow(
+                    title = "App lock",
+                    description = "Require a PIN when opening the app or returning from the background",
+                    checked = lockEnabled,
+                    onCheckedChange = { value ->
+                        if (value) {
+                            if (appLock.hasPin()) {
+                                appLock.enable()
+                                lockEnabled = true
+                            } else {
+                                enableAfterPin = true
+                                pinDraft = ""
+                                pinConfirm = ""
+                                pinError = null
+                                showPinDialog = true
+                            }
+                        } else {
+                            appLock.disable()
+                            lockEnabled = false
+                            biometricEnabled = false
+                        }
+                    }
+                )
+                if (lockEnabled) {
+                    if (biometricSupported) {
+                        SettingSwitchRow(
+                            title = "Unlock with biometrics",
+                            description = "Use your fingerprint or face in addition to the PIN",
+                            checked = biometricEnabled,
+                            onCheckedChange = { value ->
+                                appLock.setBiometricEnabled(value)
+                                biometricEnabled = value
+                            }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                enableAfterPin = false
+                                pinDraft = ""
+                                pinConfirm = ""
+                                pinError = null
+                                showPinDialog = true
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Change PIN",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "4 digits",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
             SectionLabel("App")
             SettingsCard {
                 Row(
@@ -460,6 +546,68 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (showPinDialog) {
+        AlertDialog(
+            onDismissRequest = { showPinDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = {
+                Text(
+                    text = if (appLock.hasPin()) "Change PIN" else "Set a PIN",
+                    fontSize = 16.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pinDraft,
+                        onValueChange = { pinDraft = it.filter(Char::isDigit).take(4) },
+                        label = { Text("4-digit PIN") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                    OutlinedTextField(
+                        value = pinConfirm,
+                        onValueChange = { pinConfirm = it.filter(Char::isDigit).take(4) },
+                        label = { Text("Confirm PIN") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                    pinError?.let { message ->
+                        Text(
+                            text = message,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    when {
+                        pinDraft.length != 4 -> pinError = "PIN must be 4 digits"
+                        pinDraft != pinConfirm -> pinError = "PINs do not match"
+                        else -> {
+                            appLock.setPin(pinDraft)
+                            if (enableAfterPin) {
+                                appLock.enable()
+                                lockEnabled = true
+                            }
+                            enableAfterPin = false
+                            showPinDialog = false
+                        }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showAbout) AboutDialog { showAbout = false }

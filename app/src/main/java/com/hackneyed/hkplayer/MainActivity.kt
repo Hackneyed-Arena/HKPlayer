@@ -60,6 +60,7 @@ import coil.decode.VideoFrameDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.hackneyed.hkplayer.data.MediaRepository
+import com.hackneyed.hkplayer.data.AppLockStore
 import com.hackneyed.hkplayer.data.LibraryPrefs
 import com.hackneyed.hkplayer.data.PlaybackHistoryStore
 import com.hackneyed.hkplayer.data.PlaybackQueue
@@ -77,6 +78,7 @@ import com.hackneyed.hkplayer.ui.components.TonalIconCircle
 import com.hackneyed.hkplayer.ui.folders.FoldersScreen
 import com.hackneyed.hkplayer.ui.foldervideos.FolderVideosScreen
 import com.hackneyed.hkplayer.ui.history.HistoryScreen
+import com.hackneyed.hkplayer.ui.lock.LockScreen
 import com.hackneyed.hkplayer.ui.network.NetworkScreen
 import com.hackneyed.hkplayer.ui.player.VideoPlayerScreen
 import com.hackneyed.hkplayer.ui.settings.SettingsScreen
@@ -108,6 +110,20 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
     val streamHistory = remember { StreamHistoryStore(context) }
     val historyStore = remember { PlaybackHistoryStore(context) }
     val libraryPrefs = remember { LibraryPrefs(context) }
+    val appLock = remember { AppLockStore(context) }
+    var locked by remember { mutableStateOf(appLock.isEnabled()) }
+    var biometricUnlock by remember { mutableStateOf(appLock.isBiometricEnabled()) }
+    val lockLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lockLifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && appLock.isEnabled()) {
+                locked = true
+                biometricUnlock = appLock.isBiometricEnabled()
+            }
+        }
+        lockLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lockLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val imageLoader = remember {
         ImageLoader.Builder(context)
             .components {
@@ -146,16 +162,58 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
         androidx.compose.runtime.CompositionLocalProvider(
             LocalThumbnailLoader provides imageLoader
         ) {
-            HKPlayerNavHost(
-                repository = repository,
-                playbackStore = playbackStore,
-                settingsStore = settingsStore,
-                streamHistory = streamHistory,
-                historyStore = historyStore,
-                libraryPrefs = libraryPrefs,
-                initialVideoUri = initialVideoUri
-            )
+            Box(modifier = Modifier.fillMaxSize()) {
+                HKPlayerNavHost(
+                    repository = repository,
+                    playbackStore = playbackStore,
+                    settingsStore = settingsStore,
+                    streamHistory = streamHistory,
+                    historyStore = historyStore,
+                    libraryPrefs = libraryPrefs,
+                    appLock = appLock,
+                    initialVideoUri = initialVideoUri
+                )
+                if (locked && appLock.isEnabled()) {
+                    LockScreen(
+                        biometricEnabled = biometricUnlock,
+                        onBiometric = {
+                            showBiometricPrompt(context) { locked = false }
+                        },
+                        onUnlock = { pin ->
+                            if (appLock.verify(pin)) {
+                                locked = false
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                    )
+                }
+            }
         }
+    }
+}
+
+/** Shows the platform biometric prompt; silently does nothing if unavailable. */
+private fun showBiometricPrompt(context: Context, onSuccess: () -> Unit) {
+    val activity = context as? android.app.Activity ?: return
+    val executor = androidx.core.content.ContextCompat.getMainExecutor(activity)
+    runCatching {
+        val prompt = android.hardware.biometrics.BiometricPrompt.Builder(activity)
+            .setTitle("Unlock HK Player")
+            .setNegativeButton("Use PIN", executor) { _, _ -> }
+            .build()
+        prompt.authenticate(
+            android.os.CancellationSignal(),
+            executor,
+            object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(
+                    result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult
+                ) {
+                    onSuccess()
+                }
+            }
+        )
     }
 }
 
@@ -167,6 +225,7 @@ fun HKPlayerNavHost(
     streamHistory: StreamHistoryStore,
     historyStore: PlaybackHistoryStore,
     libraryPrefs: LibraryPrefs,
+    appLock: AppLockStore,
     initialVideoUri: Uri? = null
 ) {
     val navController = rememberNavController()
@@ -254,6 +313,7 @@ fun HKPlayerNavHost(
             SettingsScreen(
                 settingsStore = settingsStore,
                 libraryPrefs = libraryPrefs,
+                appLock = appLock,
                 onBack = { navController.popBackStack() },
                 onOpenHistory = { navController.navigate("history") }
             )
