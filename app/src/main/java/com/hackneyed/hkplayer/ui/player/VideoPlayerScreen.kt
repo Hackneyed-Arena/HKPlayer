@@ -1523,39 +1523,15 @@ private fun BottomControls(
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 )
                 PlayerUtilButton(Icons.Rounded.PictureInPictureAlt, "Picture-in-Picture", onPictureInPicture)
-                var aspectMenu by remember { mutableStateOf(false) }
-                Box {
-                    PlayerUtilButton(
-                        Icons.Rounded.AspectRatio,
-                        "Aspect ratio",
-                        onClick = { aspectMenu = true }
-                    )
-                    DropdownMenu(
-                        expanded = aspectMenu,
-                        onDismissRequest = { aspectMenu = false },
-                        shape = RoundedCornerShape(12.dp),
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer
-                    ) {
-                        ResizeMode.entries.forEach { mode ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = mode.label,
-                                        color = if (mode == state.resizeMode) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        }
-                                    )
-                                },
-                                onClick = {
-                                    aspectMenu = false
-                                    onSelectAspect(mode)
-                                }
-                            )
-                        }
+                PlayerUtilButton(
+                    Icons.Rounded.AspectRatio,
+                    "Aspect ratio",
+                    onClick = {
+                        val modes = ResizeMode.entries
+                        val next = modes[(modes.indexOf(state.resizeMode) + 1) % modes.size]
+                        onSelectAspect(next)
                     }
-                }
+                )
                 PlayerUtilButton(Icons.Rounded.ScreenRotation, "Rotate", onRotate)
             }
         }
