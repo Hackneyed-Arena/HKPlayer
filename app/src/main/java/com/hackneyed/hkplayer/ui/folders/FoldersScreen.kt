@@ -1,5 +1,6 @@
 package com.hackneyed.hkplayer.ui.folders
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -120,6 +121,13 @@ fun FoldersScreen(
             searchFocus.requestFocus()
             keyboardController?.show()
         }
+    }
+
+    // Back closes the search field before leaving the screen.
+    BackHandler(enabled = searchActive) {
+        searchActive = false
+        query = ""
+        focusManager.clearFocus()
     }
 
     LaunchedEffect(refreshKey) {

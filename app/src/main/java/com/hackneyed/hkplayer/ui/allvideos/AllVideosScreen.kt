@@ -1,5 +1,6 @@
 package com.hackneyed.hkplayer.ui.allvideos
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,6 +84,13 @@ fun AllVideosScreen(
             searchFocus.requestFocus()
             keyboardController?.show()
         }
+    }
+
+    // Back closes the search field before leaving the screen.
+    BackHandler(enabled = searchActive) {
+        searchActive = false
+        query = ""
+        focusManager.clearFocus()
     }
 
     LaunchedEffect(Unit) {
