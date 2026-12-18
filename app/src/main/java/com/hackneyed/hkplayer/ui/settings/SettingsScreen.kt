@@ -60,7 +60,9 @@ import com.hackneyed.hkplayer.data.MediaRepository
 import com.hackneyed.hkplayer.ui.components.AboutDialog
 import com.hackneyed.hkplayer.ui.components.HkIconButton
 import com.hackneyed.hkplayer.ui.components.TonalIconCircle
+import com.hackneyed.hkplayer.ui.lock.PinRecoveryCodeDialog
 import com.hackneyed.hkplayer.ui.lock.PinSetupDialog
+import com.hackneyed.hkplayer.ui.lock.RecoveryCodeDialog
 
 @Composable
 fun SettingsScreen(
@@ -82,7 +84,8 @@ fun SettingsScreen(
     var showPinDialog by remember { mutableStateOf(false) }
     var pinRequiresCurrent by remember { mutableStateOf(false) }
     var enableAfterPin by remember { mutableStateOf(false) }
-    var recoveryMessage by remember { mutableStateOf<String?>(null) }
+    var recoveryCodeToShow by remember { mutableStateOf<String?>(null) }
+    var showRecoveryEntry by remember { mutableStateOf(false) }
     var showFolderPicker by remember { mutableStateOf(false) }
     var allFolders by remember { mutableStateOf<List<FolderItem>>(emptyList()) }
     var foldersLoading by remember { mutableStateOf(false) }
@@ -122,18 +125,8 @@ fun SettingsScreen(
         }
     }
     fun launchPinRecovery() {
-        val keyguard =
-            context.getSystemService(android.content.Context.KEYGUARD_SERVICE)
-                as android.app.KeyguardManager
-        val intent = keyguard.createConfirmDeviceCredentialIntent(
-            "HK Player",
-            "Confirm your screen lock to reset the app PIN"
-        )
-        if (intent != null) {
-            pinRecoveryLauncher.launch(intent)
-        } else {
-            recoveryMessage = "No device screen lock is set. Set one in Android settings to reset the PIN."
-        }
+        // Offer the device screen lock and the saved recovery code together.
+        showRecoveryEntry = true
     }
 
     Column(
@@ -680,6 +673,7 @@ fun SettingsScreen(
             onDismiss = { showPinDialog = false },
             onSave = { pin ->
                 appLock.setPin(pin)
+                recoveryCodeToShow = appLock.lastRecoveryCode
                 if (enableAfterPin) {
                     appLock.enable()
                     lockEnabled = true
@@ -694,14 +688,32 @@ fun SettingsScreen(
         )
     }
 
-    recoveryMessage?.let { message ->
-        AlertDialog(
-            onDismissRequest = { recoveryMessage = null },
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            title = { Text("PIN recovery", fontSize = 16.sp) },
-            text = { Text(message, fontSize = 12.sp) },
-            confirmButton = {
-                TextButton(onClick = { recoveryMessage = null }) { Text("OK") }
+    recoveryCodeToShow?.let { code ->
+        RecoveryCodeDialog(code = code, onDismiss = { recoveryCodeToShow = null })
+    }
+
+    if (showRecoveryEntry) {
+        val credentialIntent = remember(showRecoveryEntry) {
+            (context.getSystemService(android.content.Context.KEYGUARD_SERVICE)
+                as android.app.KeyguardManager).createConfirmDeviceCredentialIntent(
+                "HK Player",
+                "Confirm your screen lock to reset the app PIN"
+            )
+        }
+        PinRecoveryCodeDialog(
+            hasRecoveryCode = appLock.hasRecoveryCode(),
+            verify = { appLock.verifyRecoveryCode(it) },
+            onDismiss = { showRecoveryEntry = false },
+            onRecovered = {
+                showRecoveryEntry = false
+                pinRequiresCurrent = false
+                showPinDialog = true
+            },
+            onUseDeviceCredential = credentialIntent?.let { intent ->
+                {
+                    showRecoveryEntry = false
+                    pinRecoveryLauncher.launch(intent)
+                }
             }
         )
     }

@@ -84,7 +84,9 @@ import com.hackneyed.hkplayer.ui.folders.FoldersScreen
 import com.hackneyed.hkplayer.ui.foldervideos.FolderVideosScreen
 import com.hackneyed.hkplayer.ui.history.HistoryScreen
 import com.hackneyed.hkplayer.ui.lock.LockScreen
+import com.hackneyed.hkplayer.ui.lock.PinRecoveryCodeDialog
 import com.hackneyed.hkplayer.ui.lock.PinSetupDialog
+import com.hackneyed.hkplayer.ui.lock.RecoveryCodeDialog
 import com.hackneyed.hkplayer.ui.network.NetworkScreen
 import com.hackneyed.hkplayer.ui.network.WebDavScreen
 import com.hackneyed.hkplayer.ui.player.VideoPlayerScreen
@@ -122,7 +124,8 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
     var locked by remember { mutableStateOf(appLock.isEnabled()) }
     var biometricUnlock by remember { mutableStateOf(appLock.isBiometricEnabled()) }
     var showPinRecovery by remember { mutableStateOf(false) }
-    var recoveryUnavailable by remember { mutableStateOf(false) }
+    var showRecoveryEntry by remember { mutableStateOf(false) }
+    var recoveryCodeToShow by remember { mutableStateOf<String?>(null) }
     val pinRecoveryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -131,12 +134,8 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
         }
     }
     fun launchPinRecovery() {
-        val keyguard = context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-        val intent = keyguard.createConfirmDeviceCredentialIntent(
-            "HK Player",
-            "Confirm your screen lock to reset the app PIN"
-        )
-        if (intent != null) pinRecoveryLauncher.launch(intent) else recoveryUnavailable = true
+        // Offer the device screen lock and the saved recovery code together.
+        showRecoveryEntry = true
     }
     val lockLifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lockLifecycleOwner) {
@@ -223,26 +222,36 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
                         onDismiss = { showPinRecovery = false },
                         onSave = { pin ->
                             appLock.setPin(pin)
+                            recoveryCodeToShow = appLock.lastRecoveryCode
                             appLock.enable()
                             showPinRecovery = false
                             locked = false
                         }
                     )
                 }
-                if (recoveryUnavailable) {
-                    AlertDialog(
-                        onDismissRequest = { recoveryUnavailable = false },
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        title = { Text("No screen lock set", fontSize = 16.sp) },
-                        text = {
-                            Text(
-                                "Set a screen lock in Android settings to recover your PIN, or clear HK Player's app data to remove the app lock.",
-                                fontSize = 12.sp
+                recoveryCodeToShow?.let { code ->
+                    RecoveryCodeDialog(code = code, onDismiss = { recoveryCodeToShow = null })
+                }
+                if (showRecoveryEntry) {
+                    val credentialIntent = remember(showRecoveryEntry) {
+                        (context.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager)
+                            .createConfirmDeviceCredentialIntent(
+                                "HK Player",
+                                "Confirm your screen lock to reset the app PIN"
                             )
+                    }
+                    PinRecoveryCodeDialog(
+                        hasRecoveryCode = appLock.hasRecoveryCode(),
+                        verify = { appLock.verifyRecoveryCode(it) },
+                        onDismiss = { showRecoveryEntry = false },
+                        onRecovered = {
+                            showRecoveryEntry = false
+                            showPinRecovery = true
                         },
-                        confirmButton = {
-                            TextButton(onClick = { recoveryUnavailable = false }) {
-                                Text("OK")
+                        onUseDeviceCredential = credentialIntent?.let { intent ->
+                            {
+                                showRecoveryEntry = false
+                                pinRecoveryLauncher.launch(intent)
                             }
                         }
                     )

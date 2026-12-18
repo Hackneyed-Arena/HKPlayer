@@ -113,3 +113,114 @@ fun PinSetupDialog(
         }
     )
 }
+
+/**
+ * Shown once after a PIN is set: the only way back in when the device has no
+ * screen lock to confirm.
+ */
+@Composable
+fun RecoveryCodeDialog(
+    code: String,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        title = {
+            Text(
+                text = "Save your recovery code",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = code,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 4.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "If you forget the PIN and the device has no screen lock " +
+                        "to confirm, this code is the only way to reset the app lock. " +
+                        "It is not stored in readable form and cannot be shown again.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("I saved it") }
+        }
+    )
+}
+
+/** Enter the recovery code when the device has no screen lock to confirm. */
+@Composable
+fun PinRecoveryCodeDialog(
+    hasRecoveryCode: Boolean,
+    verify: (String) -> Boolean,
+    onDismiss: () -> Unit,
+    onRecovered: () -> Unit,
+    onUseDeviceCredential: (() -> Unit)? = null
+) {
+    var code by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        title = { Text("PIN recovery", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = when {
+                        hasRecoveryCode ->
+                            "Enter the recovery code shown when you set the PIN" +
+                                if (onUseDeviceCredential != null) {
+                                    ", or confirm your device screen lock."
+                                } else {
+                                    "."
+                                }
+                        onUseDeviceCredential != null ->
+                            "Confirm your device screen lock to reset the app PIN."
+                        else ->
+                            "No device screen lock and no recovery code are available. " +
+                                "Clear HK Player's app data to remove the app lock."
+                    },
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (hasRecoveryCode) {
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { code = it.uppercase().take(8) },
+                        label = { Text("Recovery code") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                error?.let {
+                    Text(it, fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                }
+                if (onUseDeviceCredential != null) {
+                    TextButton(onClick = onUseDeviceCredential) {
+                        Text("Use device screen lock", fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (hasRecoveryCode) {
+                TextButton(onClick = {
+                    if (verify(code)) onRecovered() else error = "That code is not correct"
+                }) { Text("Reset PIN") }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
