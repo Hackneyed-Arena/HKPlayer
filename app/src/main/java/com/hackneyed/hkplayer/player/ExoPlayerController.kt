@@ -2,6 +2,7 @@ package com.hackneyed.hkplayer.player
 
 import android.content.Context
 import android.graphics.Color as AndroidColor
+import android.provider.OpenableColumns
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +44,8 @@ class ExoPlayerController(
     mediaUri: Uri,
     startPositionMs: Long = 0L
 ) : PlayerController {
+
+    private val appContext = context.applicationContext
 
     private val player: ExoPlayer = ExoPlayer.Builder(
         context.applicationContext,
@@ -239,6 +242,41 @@ class ExoPlayerController(
         val group = player.currentTracks.groups.getOrNull(parts[0].toIntOrNull() ?: return null)
             ?: return null
         return TrackSelectionOverride(group.mediaTrackGroup, parts[1].toIntOrNull() ?: return null)
+    }
+
+    override fun addExternalSubtitle(uri: Uri) {
+        val resolver = appContext.contentResolver
+        val name = resolver.query(uri, null, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) cursor.getString(index) else null
+            } else {
+                null
+            }
+        } ?: uri.lastPathSegment ?: "subtitle.srt"
+        val mime = when (name.substringAfterLast('.', "").lowercase()) {
+            "srt" -> "application/x-subrip"
+            "ass", "ssa" -> "text/x-ssa"
+            "vtt" -> "text/vtt"
+            "ttml", "xml" -> "application/ttml+xml"
+            else -> "application/x-subrip"
+        }
+        val subtitle = MediaItem.SubtitleConfiguration.Builder(uri)
+            .setMimeType(mime)
+            .setLanguage("und")
+            .setLabel(name)
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .build()
+        val current = player.currentMediaItem ?: return
+        val existing = current.localConfiguration?.subtitleConfigurations ?: emptyList()
+        val target = current.buildUpon()
+            .setSubtitleConfigurations(existing + subtitle)
+            .build()
+        val position = player.currentPosition
+        val wasPlaying = player.playWhenReady
+        player.setMediaItem(target, position)
+        player.prepare()
+        player.playWhenReady = wasPlaying
     }
 
     override fun release() {

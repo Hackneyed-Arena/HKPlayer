@@ -129,6 +129,9 @@ class FallbackPlayerController(
     override fun selectSubtitleTrack(id: String?) =
         activeController.value?.selectSubtitleTrack(id) ?: Unit
 
+    override fun addExternalSubtitle(uri: Uri) =
+        activeController.value?.addExternalSubtitle(uri) ?: Unit
+
     override fun release() {
         if (released) return
         released = true

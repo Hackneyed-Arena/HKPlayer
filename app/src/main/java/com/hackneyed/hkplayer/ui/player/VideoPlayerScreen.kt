@@ -158,6 +158,9 @@ fun VideoPlayerScreen(
     var overflowOpen by remember { mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var gestureIndicator by remember { mutableStateOf<GestureIndicator?>(null) }
+    val subtitlePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) controller.addExternalSubtitle(uri) }
     var exiting by remember { mutableStateOf(false) }
 
     /**
@@ -731,6 +734,27 @@ fun VideoPlayerScreen(
                             onClick = {
                                 overflowOpen = false
                                 guarded { controller.seekTo(0) }
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Subtitle file…") },
+                            onClick = {
+                                overflowOpen = false
+                                subtitlePicker.launch(arrayOf("*/*"))
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Audio effects") },
+                            onClick = {
+                                overflowOpen = false
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(
+                                            android.media.audiofx.AudioEffect
+                                                .ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL
+                                        )
+                                    )
+                                }.onFailure { showToast("No audio effects app") }
                             }
                         )
                     }

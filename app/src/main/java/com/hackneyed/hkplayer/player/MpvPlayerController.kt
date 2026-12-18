@@ -282,6 +282,28 @@ class MpvPlayerController(
         if (!released) MPVLib.setPropertyString("sid", id ?: "no")
     }
 
+    override fun addExternalSubtitle(uri: Uri) {
+        if (released) return
+        // mpv needs a real file path: copy the picked document into cache.
+        val name = appContext.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) cursor.getString(index) else null
+            } else {
+                null
+            }
+        } ?: uri.lastPathSegment ?: "subtitle.srt"
+        val dir = java.io.File(appContext.cacheDir, "subtitles").apply { mkdirs() }
+        val target = java.io.File(dir, name)
+        runCatching {
+            appContext.contentResolver.openInputStream(uri)?.use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+        }.onSuccess {
+            MPVLib.command(arrayOf("sub-add", target.absolutePath, "select"))
+        }
+    }
+
     override fun release() {
         if (released) return
         released = true

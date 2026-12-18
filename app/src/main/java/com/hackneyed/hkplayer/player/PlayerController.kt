@@ -66,6 +66,9 @@ interface PlayerController {
     /** Select a subtitle track by id, or null to disable subtitles. */
     fun selectSubtitleTrack(id: String?)
 
+    /** Load an external subtitle file (.srt, .ass, .vtt, ...) for the current media. */
+    fun addExternalSubtitle(uri: android.net.Uri) {}
+
     fun release()
 
     /** The actual video surface, provided by the backend implementation. */
