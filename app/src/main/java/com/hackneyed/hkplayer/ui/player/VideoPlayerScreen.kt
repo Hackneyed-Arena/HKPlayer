@@ -217,6 +217,9 @@ fun VideoPlayerScreen(
     var autoOriented by rememberSaveable { mutableStateOf(false) }
     var showTrackDialog by remember { mutableStateOf(false) }
     var showTelemetry by remember { mutableStateOf(false) }
+    var showSyncSheet by remember { mutableStateOf(false) }
+    var subtitleDelayMs by remember { mutableLongStateOf(appSettings.subtitleDelayMs) }
+    var audioDelayMs by remember { mutableLongStateOf(appSettings.audioDelayMs) }
     var overflowOpen by remember { mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var gestureIndicator by remember { mutableStateOf<GestureIndicator?>(null) }
@@ -961,6 +964,13 @@ fun VideoPlayerScreen(
                             }
                         )
                         DropdownMenuItem(
+                            text = { Text("Audio & subtitle sync") },
+                            onClick = {
+                                overflowOpen = false
+                                showSyncSheet = true
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("Subtitle file…") },
                             onClick = {
                                 overflowOpen = false
@@ -1169,6 +1179,32 @@ fun VideoPlayerScreen(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {
                 StreamTelemetrySheet(uri = videoUri, state = state, title = title)
+            }
+        }
+
+        if (showSyncSheet) {
+            androidx.compose.material3.ModalBottomSheet(
+                onDismissRequest = { showSyncSheet = false },
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                PlayerSyncSheet(
+                    subtitleDelayMs = subtitleDelayMs,
+                    audioDelayMs = audioDelayMs,
+                    onSubtitleDelay = {
+                        subtitleDelayMs = it
+                        controller.setSubtitleDelay(it)
+                    },
+                    onAudioDelay = {
+                        audioDelayMs = it
+                        controller.setAudioDelay(it)
+                    },
+                    onReset = {
+                        subtitleDelayMs = 0L
+                        audioDelayMs = 0L
+                        controller.setSubtitleDelay(0L)
+                        controller.setAudioDelay(0L)
+                    }
+                )
             }
         }
     }
@@ -1957,4 +1993,70 @@ private fun TelemetryRow(label: String, value: String) {
             modifier = Modifier.weight(1f)
         )
     }
+}
+
+// ---------------------------------------------------------------------------
+// In-player audio / subtitle sync
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun PlayerSyncSheet(
+    subtitleDelayMs: Long,
+    audioDelayMs: Long,
+    onSubtitleDelay: (Long) -> Unit,
+    onAudioDelay: (Long) -> Unit,
+    onReset: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = "Audio & subtitle sync",
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = "Subtitle delay  ${signedDelay(subtitleDelayMs)}",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        Slider(
+            value = subtitleDelayMs.toFloat(),
+            onValueChange = { onSubtitleDelay(it.toLong()) },
+            valueRange = -2000f..2000f,
+            steps = 39
+        )
+        Text(
+            text = "Audio delay  ${signedDelay(audioDelayMs)}",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        Slider(
+            value = audioDelayMs.toFloat(),
+            onValueChange = { onAudioDelay(it.toLong()) },
+            valueRange = -1000f..1000f,
+            steps = 19
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onReset) { Text("Reset") }
+        }
+        Text(
+            text = "Delay is applied by the libmpv engine; ExoPlayer ignores it.",
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+private fun signedDelay(ms: Long): String {
+    if (ms == 0L) return "0.0s"
+    val sign = if (ms > 0) "+" else "-"
+    return "$sign${String.format(java.util.Locale.US, "%.1f", kotlin.math.abs(ms) / 1000f)}s"
 }
