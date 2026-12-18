@@ -158,7 +158,7 @@ class MpvPlayerController(
                 val codec = MPVLib.getPropertyString("track-list/$index/codec")
                 val selected = MPVLib.getPropertyBoolean("track-list/$index/selected") == true
                 val label = buildString {
-                    append(title ?: language?.let(::mpvLanguageName) ?: "Track $id")
+                    append(title ?: language?.let(::mpvLanguageName) ?: "Audio")
                     codec?.let { append(" ($it)") }
                 }
                 when (type) {

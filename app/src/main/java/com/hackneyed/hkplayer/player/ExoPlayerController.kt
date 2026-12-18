@@ -121,7 +121,7 @@ class ExoPlayerController(
                         val trackFormat = group.getTrackFormat(trackIndex)
                         audio += TrackOption(
                             id = "$groupIndex:$trackIndex",
-                            label = audioTrackLabel(trackFormat, audio.size + 1),
+                            label = audioTrackLabel(trackFormat),
                             selected = group.isTrackSelected(trackIndex)
                         )
                         if (group.isTrackSelected(trackIndex)) {
@@ -296,9 +296,11 @@ internal fun audioCodecName(mime: String): String = when (mime) {
     else -> mime.substringAfter('/').uppercase()
 }
 
-private fun audioTrackLabel(format: Format, index: Int): String {
-    val language = format.label ?: format.language?.let(::languageName)
-    val codec = format.sampleMimeType?.let(::audioCodecName) ?: "Audio"
+private fun audioTrackLabel(format: Format): String {
+    val name = format.label
+        ?: format.language?.let(::languageName)
+        ?: "Audio"
+    val codec = format.sampleMimeType?.let(::audioCodecName)
     val channels = when (format.channelCount) {
         1 -> "Mono"
         2 -> "Stereo"
@@ -307,11 +309,7 @@ private fun audioTrackLabel(format: Format, index: Int): String {
         else -> null
     }
     val details = listOfNotNull(channels, codec).joinToString(" ")
-    return buildString {
-        append("Track $index")
-        if (!language.isNullOrBlank()) append(" - $language")
-        if (details.isNotBlank()) append(" ($details)")
-    }
+    return if (details.isBlank()) name else "$name ($details)"
 }
 
 private fun subtitleTrackLabel(format: Format, index: Int): String {
