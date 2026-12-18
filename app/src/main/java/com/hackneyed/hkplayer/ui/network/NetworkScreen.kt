@@ -1,6 +1,7 @@
 package com.hackneyed.hkplayer.ui.network
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,18 +19,24 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,10 +48,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hackneyed.hkplayer.data.ShareServer
+import com.hackneyed.hkplayer.data.ShareStore
 import com.hackneyed.hkplayer.data.StreamHistoryStore
 import com.hackneyed.hkplayer.ui.components.HkBottomNav
 import com.hackneyed.hkplayer.ui.components.HkIconButton
@@ -54,12 +64,20 @@ import com.hackneyed.hkplayer.ui.components.TonalIconCircle
 @Composable
 fun NetworkScreen(
     history: StreamHistoryStore,
+    shareStore: ShareStore,
     onPlayUrl: (String) -> Unit,
+    onOpenShare: (ShareServer) -> Unit,
     onSelectTab: (HomeTab) -> Unit
 ) {
     var url by rememberSaveable { mutableStateOf("") }
     val streams by history.streams.collectAsStateWithLifecycle()
+    val servers by shareStore.servers.collectAsStateWithLifecycle()
     val focusManager = LocalFocusManager.current
+    var showAddServer by remember { mutableStateOf(false) }
+    var serverName by remember { mutableStateOf("") }
+    var serverUrl by remember { mutableStateOf("") }
+    var serverUser by remember { mutableStateOf("") }
+    var serverPass by remember { mutableStateOf("") }
 
     fun play(target: String) {
         val trimmed = target.trim()
@@ -148,6 +166,86 @@ fun NetworkScreen(
             }
         }
 
+        // ---- Saved WebDAV shares ----------------------------------------
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(top = 8.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "WebDAV shares",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    HkIconButton(
+                        icon = Icons.Rounded.Add,
+                        contentDescription = "Add server",
+                        onClick = { showAddServer = true },
+                        size = 32.dp,
+                        iconSize = 20.dp
+                    )
+                }
+                if (servers.isEmpty()) {
+                    Text(
+                        text = "Add a WebDAV server to browse its folders",
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                servers.forEach { server ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onOpenShare(server) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TonalIconCircle(
+                            icon = Icons.Rounded.Cloud,
+                            size = 34.dp,
+                            iconSize = 17.dp
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = server.name,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = server.url,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        HkIconButton(
+                            icon = Icons.Rounded.Delete,
+                            contentDescription = "Remove server",
+                            onClick = { shareStore.remove(server.id) },
+                            size = 30.dp,
+                            iconSize = 17.dp,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
         // ---- Bookmarks + recent streams ---------------------------------
         val bookmarks by history.bookmarks.collectAsStateWithLifecycle()
         LazyColumn(
@@ -206,6 +304,70 @@ fun NetworkScreen(
         }
 
         HkBottomNav(selected = HomeTab.NETWORK, onSelect = onSelectTab)
+    }
+
+    if (showAddServer) {
+        AlertDialog(
+            onDismissRequest = { showAddServer = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = {
+                Text(
+                    text = "Add WebDAV server",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = serverName,
+                        onValueChange = { serverName = it },
+                        label = { Text("Name") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = serverUrl,
+                        onValueChange = { serverUrl = it },
+                        label = { Text("Server URL") },
+                        placeholder = { Text("https://server/dav") },
+                        singleLine = true,
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                            keyboardType = KeyboardType.Uri
+                        )
+                    )
+                    OutlinedTextField(
+                        value = serverUser,
+                        onValueChange = { serverUser = it },
+                        label = { Text("Username (optional)") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = serverPass,
+                        onValueChange = { serverPass = it },
+                        label = { Text("Password (optional)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = serverUrl.isNotBlank(),
+                    onClick = {
+                        shareStore.add(serverName, serverUrl, serverUser, serverPass)
+                        serverName = ""
+                        serverUrl = ""
+                        serverUser = ""
+                        serverPass = ""
+                        showAddServer = false
+                    }
+                ) { Text("Add") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddServer = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 

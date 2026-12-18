@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -87,6 +88,7 @@ import com.hackneyed.hkplayer.data.FolderItem
 import com.hackneyed.hkplayer.data.LibraryPrefs
 import com.hackneyed.hkplayer.data.MediaRepository
 import com.hackneyed.hkplayer.data.PlaybackStore
+import com.hackneyed.hkplayer.data.SettingsStore
 import com.hackneyed.hkplayer.data.VideoItem
 import com.hackneyed.hkplayer.data.formatDuration
 import com.hackneyed.hkplayer.ui.components.AboutDialog
@@ -117,6 +119,7 @@ fun FoldersScreen(
     repository: MediaRepository,
     playbackStore: PlaybackStore,
     libraryPrefs: LibraryPrefs,
+    settingsStore: SettingsStore,
     onOpenFolder: (FolderItem) -> Unit,
     onResumeVideo: (PlaybackStore.Entry) -> Unit,
     onPlayVideo: (VideoItem, Long) -> Unit,
@@ -175,6 +178,7 @@ fun FoldersScreen(
     }
 
     val playbackEntries by playbackStore.entries.collectAsStateWithLifecycle()
+    val appSettings by settingsStore.settings.collectAsStateWithLifecycle()
     val hiddenFolders by libraryPrefs.hiddenFolders.collectAsStateWithLifecycle()
     val shownFolders = remember(folders, hiddenFolders) {
         folders.filter { it.bucketId !in hiddenFolders }
@@ -219,7 +223,13 @@ fun FoldersScreen(
     }
 
     val headerState = rememberCollapsibleHeaderState()
-    val headerScroll = remember(headerState) { headerState.nestedScrollConnection() }
+    val libraryListState = rememberLazyListState()
+    val headerScroll = remember(headerState, libraryListState) {
+        headerState.nestedScrollConnection {
+            libraryListState.firstVisibleItemIndex == 0 &&
+                libraryListState.firstVisibleItemScrollOffset == 0
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -431,6 +441,7 @@ fun FoldersScreen(
 
                 else -> LazyColumn(
                     modifier = Modifier.fillMaxSize(),
+                    state = libraryListState,
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
                         horizontal = 12.dp,
                         vertical = 4.dp
@@ -475,8 +486,8 @@ fun FoldersScreen(
             }
         }
 
-        // ---- Continue-watching shelf -------------------------------------
-        if (visibleResume.isNotEmpty()) {
+        // ---- Continue-watching shelf (optional) --------------------------
+        if (appSettings.continueWatchingShelf && visibleResume.isNotEmpty()) {
             ContinueWatchingShelf(
                 entries = visibleResume,
                 onClick = { onResumeVideo(it) },

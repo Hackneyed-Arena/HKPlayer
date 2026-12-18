@@ -65,7 +65,9 @@ import com.hackneyed.hkplayer.data.LibraryPrefs
 import com.hackneyed.hkplayer.data.PlaybackHistoryStore
 import com.hackneyed.hkplayer.data.PlaybackQueue
 import com.hackneyed.hkplayer.data.PlaybackStore
+import com.hackneyed.hkplayer.data.SecureCredentialStore
 import com.hackneyed.hkplayer.data.SettingsStore
+import com.hackneyed.hkplayer.data.ShareStore
 import com.hackneyed.hkplayer.data.StreamHistoryStore
 import com.hackneyed.hkplayer.data.VideoItem
 import com.hackneyed.hkplayer.data.VideoThumbnailFetcher
@@ -80,6 +82,7 @@ import com.hackneyed.hkplayer.ui.foldervideos.FolderVideosScreen
 import com.hackneyed.hkplayer.ui.history.HistoryScreen
 import com.hackneyed.hkplayer.ui.lock.LockScreen
 import com.hackneyed.hkplayer.ui.network.NetworkScreen
+import com.hackneyed.hkplayer.ui.network.WebDavScreen
 import com.hackneyed.hkplayer.ui.player.VideoPlayerScreen
 import com.hackneyed.hkplayer.ui.settings.SettingsScreen
 import com.hackneyed.hkplayer.ui.theme.HKPlayerTheme
@@ -111,6 +114,7 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
     val historyStore = remember { PlaybackHistoryStore(context) }
     val libraryPrefs = remember { LibraryPrefs(context) }
     val appLock = remember { AppLockStore(context) }
+    val shareStore = remember { ShareStore(context, SecureCredentialStore(context)) }
     var locked by remember { mutableStateOf(appLock.isEnabled()) }
     var biometricUnlock by remember { mutableStateOf(appLock.isBiometricEnabled()) }
     val lockLifecycleOwner = LocalLifecycleOwner.current
@@ -154,7 +158,6 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
         PlaybackStyle.subtitleOutline = appSettings.subtitleOutline
         PlaybackStyle.subtitleDelayMs = appSettings.subtitleDelayMs
         PlaybackStyle.audioDelayMs = appSettings.audioDelayMs
-        PlaybackStyle.volumeBoost = appSettings.volumeBoost
         PlaybackStyle.dialogueNormalization = appSettings.dialogueNormalization
     }
 
@@ -171,6 +174,7 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
                     historyStore = historyStore,
                     libraryPrefs = libraryPrefs,
                     appLock = appLock,
+                    shareStore = shareStore,
                     initialVideoUri = initialVideoUri
                 )
                 if (locked && appLock.isEnabled()) {
@@ -226,6 +230,7 @@ fun HKPlayerNavHost(
     historyStore: PlaybackHistoryStore,
     libraryPrefs: LibraryPrefs,
     appLock: AppLockStore,
+    shareStore: ShareStore,
     initialVideoUri: Uri? = null
 ) {
     val navController = rememberNavController()
@@ -293,6 +298,7 @@ fun HKPlayerNavHost(
                 repository = repository,
                 playbackStore = playbackStore,
                 libraryPrefs = libraryPrefs,
+                settingsStore = settingsStore,
                 onOpenFolder = { folder ->
                     navController.navigate("folder/${folder.bucketId}?name=${Uri.encode(folder.name)}")
                 },
@@ -338,6 +344,7 @@ fun HKPlayerNavHost(
         composable("network") {
             NetworkScreen(
                 history = streamHistory,
+                shareStore = shareStore,
                 onPlayUrl = { url ->
                     val uri = Uri.parse(url)
                     openUri(
@@ -346,8 +353,28 @@ fun HKPlayerNavHost(
                         startMs = playbackStore.resumePosition(url)
                     )
                 },
+                onOpenShare = { server -> navController.navigate("webdav/${server.id}") },
                 onSelectTab = ::openTab
             )
+        }
+
+        composable(
+            route = "webdav/{serverId}",
+            arguments = listOf(navArgument("serverId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val serverId = backStackEntry.arguments?.getString("serverId").orEmpty()
+            val server = shareStore.servers.value.firstOrNull { it.id == serverId }
+            if (server != null) {
+                WebDavScreen(
+                    server = server,
+                    shareStore = shareStore,
+                    playbackStore = playbackStore,
+                    onPlay = { url, title, startMs ->
+                        openUri(uri = Uri.parse(url), title = title, startMs = startMs)
+                    },
+                    onBack = { navController.popBackStack() }
+                )
+            }
         }
 
         composable(

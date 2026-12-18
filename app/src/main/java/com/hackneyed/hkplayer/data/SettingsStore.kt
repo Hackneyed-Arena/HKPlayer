@@ -26,12 +26,13 @@ data class AppSettings(
     val subtitleOutline: Boolean = true,
     val subtitleDelayMs: Long = 0L,
     val audioDelayMs: Long = 0L,
-    val volumeBoost: Float = 1f,
+    val volumeBoostEnabled: Boolean = false,
     val dialogueNormalization: Boolean = false,
     val autoMatchSubtitles: Boolean = true,
     val subtitleFolderUri: String? = null,
     val backgroundAudio: Boolean = false,
-    val autoplayNext: Boolean = true
+    val autoplayNext: Boolean = true,
+    val continueWatchingShelf: Boolean = false
 )
 
 /** Persists [AppSettings] and exposes them as a hot [StateFlow]. */
@@ -58,12 +59,13 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_SUB_OUTLINE, next.subtitleOutline)
             .putLong(KEY_SUB_DELAY, next.subtitleDelayMs)
             .putLong(KEY_AUDIO_DELAY, next.audioDelayMs)
-            .putFloat(KEY_VOLUME_BOOST, next.volumeBoost)
+            .putBoolean(KEY_VOLUME_BOOST_ENABLED, next.volumeBoostEnabled)
             .putBoolean(KEY_DIALOGUE_NORM, next.dialogueNormalization)
             .putBoolean(KEY_AUTO_MATCH_SUBS, next.autoMatchSubtitles)
             .putString(KEY_SUBTITLE_FOLDER, next.subtitleFolderUri)
             .putBoolean(KEY_BACKGROUND_AUDIO, next.backgroundAudio)
             .putBoolean(KEY_AUTOPLAY_NEXT, next.autoplayNext)
+            .putBoolean(KEY_CONTINUE_SHELF, next.continueWatchingShelf)
             .apply()
     }
 
@@ -81,12 +83,13 @@ class SettingsStore(context: Context) {
         subtitleOutline = prefs.getBoolean(KEY_SUB_OUTLINE, true),
         subtitleDelayMs = prefs.getLong(KEY_SUB_DELAY, 0L),
         audioDelayMs = prefs.getLong(KEY_AUDIO_DELAY, 0L),
-        volumeBoost = prefs.getFloat(KEY_VOLUME_BOOST, 1f),
+        volumeBoostEnabled = prefs.getBoolean(KEY_VOLUME_BOOST_ENABLED, false),
         dialogueNormalization = prefs.getBoolean(KEY_DIALOGUE_NORM, false),
         autoMatchSubtitles = prefs.getBoolean(KEY_AUTO_MATCH_SUBS, true),
         subtitleFolderUri = prefs.getString(KEY_SUBTITLE_FOLDER, null),
         backgroundAudio = prefs.getBoolean(KEY_BACKGROUND_AUDIO, false),
-        autoplayNext = prefs.getBoolean(KEY_AUTOPLAY_NEXT, true)
+        autoplayNext = prefs.getBoolean(KEY_AUTOPLAY_NEXT, true),
+        continueWatchingShelf = prefs.getBoolean(KEY_CONTINUE_SHELF, false)
     )
 
     private companion object {
@@ -102,11 +105,12 @@ class SettingsStore(context: Context) {
         const val KEY_SUB_OUTLINE = "subtitle_outline"
         const val KEY_SUB_DELAY = "subtitle_delay_ms"
         const val KEY_AUDIO_DELAY = "audio_delay_ms"
-        const val KEY_VOLUME_BOOST = "volume_boost"
+        const val KEY_VOLUME_BOOST_ENABLED = "volume_boost_enabled"
         const val KEY_DIALOGUE_NORM = "dialogue_normalization"
         const val KEY_AUTO_MATCH_SUBS = "auto_match_subtitles"
         const val KEY_SUBTITLE_FOLDER = "subtitle_folder_uri"
         const val KEY_BACKGROUND_AUDIO = "background_audio"
         const val KEY_AUTOPLAY_NEXT = "autoplay_next"
+        const val KEY_CONTINUE_SHELF = "continue_watching_shelf"
     }
 }

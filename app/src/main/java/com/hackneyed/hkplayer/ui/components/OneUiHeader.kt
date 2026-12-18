@@ -62,12 +62,27 @@ fun rememberCollapsibleHeaderState(
  * Nested scroll behavior that collapses the header while scrolling down and
  * expands it again when pulling down at the top of the content, snapping to
  * the nearest end after a fling.
+ *
+ * [atTop] lets a parent list tell the connection when its content is already
+ * at the top, so a downward pull expands the header before a pull-to-refresh
+ * indicator (which sits closer to the list) consumes the gesture.
  */
-fun CollapsibleHeaderState.nestedScrollConnection(): NestedScrollConnection =
+fun CollapsibleHeaderState.nestedScrollConnection(
+    atTop: () -> Boolean = { false }
+): NestedScrollConnection =
     object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+            if (available.y >= 0f) {
+                // Pulling down at the very top: expand the header first.
+                if (available.y > 0f && offset > 0f && atTop()) {
+                    val newOffset = (offset - available.y).coerceIn(0f, maxOffsetPx)
+                    val consumed = -(newOffset - offset)
+                    offset = newOffset
+                    return Offset(0f, consumed)
+                }
+                return Offset.Zero
+            }
             // Scrolling content up: collapse the header first.
-            if (available.y >= 0f) return Offset.Zero
             val newOffset = (offset - available.y).coerceIn(0f, maxOffsetPx)
             val consumed = -(newOffset - offset)
             offset = newOffset

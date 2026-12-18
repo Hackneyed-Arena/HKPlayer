@@ -186,6 +186,14 @@ fun SettingsScreen(
                         settingsStore.update { it.copy(autoplayNext = value) }
                     }
                 )
+                SettingSwitchRow(
+                    title = "Continue-watching shelf",
+                    description = "Show resumable videos above the library tabs",
+                    checked = settings.continueWatchingShelf,
+                    onCheckedChange = { value ->
+                        settingsStore.update { it.copy(continueWatchingShelf = value) }
+                    }
+                )
             }
 
             SettingsCard {
@@ -299,15 +307,12 @@ fun SettingsScreen(
                         settingsStore.update { it.copy(audioDelayMs = value.toLong()) }
                     }
                 )
-                SettingSliderRow(
+                SettingSwitchRow(
                     title = "Volume boost",
-                    description = "Extra gain for quiet videos, up to 200%",
-                    valueLabel = "${(settings.volumeBoost * 100).toInt()}%",
-                    value = settings.volumeBoost,
-                    valueRange = 1f..2f,
-                    steps = 9,
-                    onValueChange = { value ->
-                        settingsStore.update { it.copy(volumeBoost = value) }
+                    description = "Let in-player volume gestures and keys go up to 200%",
+                    checked = settings.volumeBoostEnabled,
+                    onCheckedChange = { value ->
+                        settingsStore.update { it.copy(volumeBoostEnabled = value) }
                     }
                 )
                 SettingSwitchRow(
