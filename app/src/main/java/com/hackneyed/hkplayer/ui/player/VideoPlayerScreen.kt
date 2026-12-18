@@ -513,21 +513,19 @@ fun VideoPlayerScreen(
             AudioOnlyBridge.clear()
             val snapshot = latestState
             if (snapshot.durationMs > 0 && snapshot.positionMs > 0) {
-                if (snapshot.positionMs >= snapshot.durationMs - 2_000) {
-                    playbackStore.clear(videoUri.toString())
-                } else {
-                    playbackStore.save(
-                        PlaybackStore.Entry(
-                            uri = videoUri.toString(),
-                            title = latestTitle,
-                            positionMs = snapshot.positionMs,
-                            durationMs = snapshot.durationMs,
-                            updatedAt = System.currentTimeMillis(),
-                            width = snapshot.videoWidth,
-                            height = snapshot.videoHeight
-                        )
+                val finished = snapshot.positionMs >= snapshot.durationMs - 2_000
+                playbackStore.save(
+                    PlaybackStore.Entry(
+                        uri = videoUri.toString(),
+                        title = latestTitle,
+                        positionMs = if (finished) snapshot.durationMs else snapshot.positionMs,
+                        durationMs = snapshot.durationMs,
+                        updatedAt = System.currentTimeMillis(),
+                        width = snapshot.videoWidth,
+                        height = snapshot.videoHeight,
+                        watched = finished
                     )
-                }
+                )
             }
             controller.release()
         }

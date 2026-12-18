@@ -171,7 +171,10 @@ fun FoldersScreen(
     // Continue-watching shelf: resumable videos, newest first.
     val resumeEntries = remember(playbackEntries) {
         playbackEntries.values
-            .filter { it.positionMs > 2_000 && it.durationMs > 0 && it.positionMs < it.durationMs - 3_000 }
+            .filter {
+                !it.watched && it.positionMs > 2_000 && it.durationMs > 0 &&
+                    it.positionMs < it.durationMs - 3_000
+            }
             .sortedByDescending { it.updatedAt }
             .take(8)
     }
@@ -438,8 +441,8 @@ fun FoldersScreen(
                             VideoRow(
                                 video = video,
                                 watchedFraction = entry?.fraction ?: 0f,
-                                onClick = { onPlayVideo(video, entry?.positionMs ?: 0L) },
-                                onMenuClick = { onPlayVideo(video, entry?.positionMs ?: 0L) }
+                                onClick = { onPlayVideo(video, playbackStore.resumePosition(video.uri.toString())) },
+                                onMenuClick = { onPlayVideo(video, playbackStore.resumePosition(video.uri.toString())) }
                             )
                         }
                     }

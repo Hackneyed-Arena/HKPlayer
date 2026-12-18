@@ -20,12 +20,18 @@ class PlaybackStore(context: Context) {
         val durationMs: Long,
         val updatedAt: Long,
         val width: Int = 0,
-        val height: Int = 0
+        val height: Int = 0,
+        val watched: Boolean = false
     ) {
         val fraction: Float
-            get() = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+            get() = when {
+                watched -> 1f
+                durationMs > 0 -> (positionMs.toFloat() / durationMs).coerceIn(0f, 1f)
+                else -> 0f
+            }
 
-        val remainingMs: Long get() = (durationMs - positionMs).coerceAtLeast(0)
+        val remainingMs: Long
+            get() = if (watched) 0L else (durationMs - positionMs).coerceAtLeast(0)
     }
 
     private val prefs =
@@ -44,9 +50,16 @@ class PlaybackStore(context: Context) {
 
     fun progressFor(uri: String): Float = _entries.value[uri]?.fraction ?: 0f
 
+    /** Where playback should start: 0 for finished videos, else the saved position. */
+    fun resumePosition(uri: String): Long =
+        _entries.value[uri]?.takeIf { !it.watched }?.positionMs ?: 0L
+
     /** Most recent entry that can still be resumed. */
     fun resumable(): Entry? = _entries.value.values
-        .filter { it.positionMs > 2_000 && it.durationMs > 0 && it.positionMs < it.durationMs - 3_000 }
+        .filter {
+            !it.watched && it.positionMs > 2_000 && it.durationMs > 0 &&
+                it.positionMs < it.durationMs - 3_000
+        }
         .maxByOrNull { it.updatedAt }
 
     private fun persist(entries: Map<String, Entry>) {
@@ -61,6 +74,7 @@ class PlaybackStore(context: Context) {
                     .put("updated", entry.updatedAt)
                     .put("width", entry.width)
                     .put("height", entry.height)
+                    .put("watched", entry.watched)
             )
         }
         prefs.edit().putString(KEY_ENTRIES, json.toString()).apply()
@@ -83,7 +97,8 @@ class PlaybackStore(context: Context) {
                             durationMs = obj.optLong("duration"),
                             updatedAt = obj.optLong("updated"),
                             width = obj.optInt("width"),
-                            height = obj.optInt("height")
+                            height = obj.optInt("height"),
+                            watched = obj.optBoolean("watched")
                         )
                     )
                 }

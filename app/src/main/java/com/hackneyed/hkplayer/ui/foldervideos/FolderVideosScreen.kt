@@ -1,6 +1,12 @@
 package com.hackneyed.hkplayer.ui.foldervideos
 
+import android.app.Activity
+import android.content.Intent
+import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +34,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -37,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,6 +55,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -62,6 +71,7 @@ import com.hackneyed.hkplayer.data.VideoItem
 import com.hackneyed.hkplayer.data.formatBytes
 import com.hackneyed.hkplayer.ui.components.HkIconButton
 import com.hackneyed.hkplayer.ui.components.OneUiHeader
+import com.hackneyed.hkplayer.ui.components.SelectionActionBar
 import com.hackneyed.hkplayer.ui.components.VideoFilter
 import com.hackneyed.hkplayer.ui.components.VideoFilterBar
 import com.hackneyed.hkplayer.ui.components.VideoGridCard
@@ -87,9 +97,24 @@ fun FolderVideosScreen(
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(VideoFilter.ALL) }
     var menuVideo by remember { mutableStateOf<VideoItem?>(null) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var refreshKey by remember { mutableIntStateOf(0) }
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val searchFocus = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+
+    val deleteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            repository.invalidate()
+            refreshKey++
+            selectionMode = false
+            selectedIds = emptySet()
+        }
+    }
 
     LaunchedEffect(searchActive) {
         if (searchActive) {
@@ -98,14 +123,18 @@ fun FolderVideosScreen(
         }
     }
 
-    // Back closes the search field before leaving the screen.
+    // Back closes the search field or selection before leaving the screen.
     BackHandler(enabled = searchActive) {
         searchActive = false
         query = ""
         focusManager.clearFocus()
     }
+    BackHandler(enabled = selectionMode) {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
 
-    LaunchedEffect(bucketId) {
+    LaunchedEffect(bucketId, refreshKey) {
         loading = true
         videos = repository.videosInBucket(bucketId)
         loading = false
@@ -118,7 +147,67 @@ fun FolderVideosScreen(
                 matchesVideoFilter(video, playbackEntries[video.uri.toString()], filter)
         }
     }
+    val selectedVideos = remember(videos, selectedIds) { videos.filter { it.id in selectedIds } }
+    val allSelectedWatched = selectedVideos.isNotEmpty() && selectedVideos.all {
+        playbackEntries[it.uri.toString()]?.watched == true
+    }
     val showLoading = rememberDelayedLoading(loading)
+
+    fun toggleSelection(video: VideoItem) {
+        selectedIds = if (video.id in selectedIds) selectedIds - video.id else selectedIds + video.id
+    }
+
+    fun openOrSelect(video: VideoItem) {
+        if (selectionMode) {
+            toggleSelection(video)
+        } else {
+            onPlayVideo(video, playbackStore.resumePosition(video.uri.toString()))
+        }
+    }
+
+    fun shareSelected() {
+        if (selectedVideos.isEmpty()) return
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "video/*"
+            putParcelableArrayListExtra(
+                Intent.EXTRA_STREAM,
+                ArrayList(selectedVideos.map { it.uri })
+            )
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Share videos"))
+    }
+
+    fun toggleWatchedSelected() {
+        val now = System.currentTimeMillis()
+        selectedVideos.forEach { video ->
+            if (allSelectedWatched) {
+                playbackStore.clear(video.uri.toString())
+            } else {
+                playbackStore.save(
+                    PlaybackStore.Entry(
+                        uri = video.uri.toString(),
+                        title = video.displayName,
+                        positionMs = video.durationMs,
+                        durationMs = video.durationMs,
+                        updatedAt = now,
+                        width = video.width,
+                        height = video.height,
+                        watched = true
+                    )
+                )
+            }
+        }
+    }
+
+    fun deleteSelected() {
+        if (selectedVideos.isEmpty()) return
+        val request = MediaStore.createDeleteRequest(
+            context.contentResolver,
+            selectedVideos.map { it.uri }
+        )
+        deleteLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
+    }
 
     val headerState = rememberCollapsibleHeaderState()
     val headerScroll = remember(headerState) { headerState.nestedScrollConnection() }
@@ -132,41 +221,63 @@ fun FolderVideosScreen(
     ) {
         // ---- One UI expanded header + compact action bar -----------------
         OneUiHeader(
-            title = folderName,
+            title = if (selectionMode) "${selectedIds.size} selected" else folderName,
             subtitle = "${videos.size} ${if (videos.size == 1) "video" else "videos"} • " +
                 formatBytes(videos.sumOf { it.sizeBytes }),
             state = headerState,
             actionBarHorizontalPadding = 8.dp,
             leading = {
                 HkIconButton(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back to Folders",
-                    onClick = onBack,
+                    icon = if (selectionMode) Icons.Rounded.Close
+                    else Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = if (selectionMode) "Exit selection" else "Back to Folders",
+                    onClick = {
+                        if (selectionMode) {
+                            selectionMode = false
+                            selectedIds = emptySet()
+                        } else {
+                            onBack()
+                        }
+                    },
                     size = 36.dp,
                     iconSize = 21.dp
                 )
             },
             actions = {
-                HkIconButton(
-                    icon = if (gridMode) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                    contentDescription = "Switch list / grid view",
-                    onClick = { gridMode = !gridMode },
-                    size = 36.dp,
-                    iconSize = 20.dp
-                )
-                HkIconButton(
-                    icon = if (searchActive) Icons.Rounded.Close else Icons.Rounded.Search,
-                    contentDescription = "Search inside folder",
-                    onClick = {
-                        if (searchActive) {
-                            query = ""
-                            focusManager.clearFocus()
-                        }
-                        searchActive = !searchActive
-                    },
-                    size = 36.dp,
-                    iconSize = 20.dp
-                )
+                if (selectionMode) {
+                    HkIconButton(
+                        icon = Icons.Rounded.SelectAll,
+                        contentDescription = "Select all",
+                        onClick = {
+                            selectedIds =
+                                if (selectedIds.size == visibleVideos.size) emptySet()
+                                else visibleVideos.map { it.id }.toSet()
+                        },
+                        size = 36.dp,
+                        iconSize = 20.dp
+                    )
+                } else {
+                    HkIconButton(
+                        icon = if (gridMode) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                        contentDescription = "Switch list / grid view",
+                        onClick = { gridMode = !gridMode },
+                        size = 36.dp,
+                        iconSize = 20.dp
+                    )
+                    HkIconButton(
+                        icon = if (searchActive) Icons.Rounded.Close else Icons.Rounded.Search,
+                        contentDescription = "Search inside folder",
+                        onClick = {
+                            if (searchActive) {
+                                query = ""
+                                focusManager.clearFocus()
+                            }
+                            searchActive = !searchActive
+                        },
+                        size = 36.dp,
+                        iconSize = 20.dp
+                    )
+                }
             }
         )
 
@@ -244,11 +355,11 @@ fun FolderVideosScreen(
                         VideoGridCard(
                             video = video,
                             watchedFraction = playbackEntries[video.uri.toString()]?.fraction ?: 0f,
-                            onClick = {
-                                onPlayVideo(
-                                    video,
-                                    playbackEntries[video.uri.toString()]?.positionMs ?: 0L
-                                )
+                            selected = video.id in selectedIds,
+                            onClick = { openOrSelect(video) },
+                            onLongClick = {
+                                selectionMode = true
+                                selectedIds = selectedIds + video.id
                             }
                         )
                     }
@@ -265,11 +376,11 @@ fun FolderVideosScreen(
                                 video = video,
                                 watchedFraction = playbackEntries[video.uri.toString()]?.fraction
                                     ?: 0f,
-                                onClick = {
-                                    onPlayVideo(
-                                        video,
-                                        playbackEntries[video.uri.toString()]?.positionMs ?: 0L
-                                    )
+                                selected = video.id in selectedIds,
+                                onClick = { openOrSelect(video) },
+                                onLongClick = {
+                                    selectionMode = true
+                                    selectedIds = selectedIds + video.id
                                 },
                                 onMenuClick = { menuVideo = video }
                             )
@@ -285,7 +396,7 @@ fun FolderVideosScreen(
                                         menuVideo = null
                                         onPlayVideo(
                                             video,
-                                            playbackEntries[video.uri.toString()]?.positionMs ?: 0L
+                                            playbackStore.resumePosition(video.uri.toString())
                                         )
                                     }
                                 )
@@ -308,6 +419,16 @@ fun FolderVideosScreen(
                     }
                 }
             }
+        }
+
+        if (selectionMode) {
+            SelectionActionBar(
+                selectedCount = selectedIds.size,
+                allWatched = allSelectedWatched,
+                onShare = ::shareSelected,
+                onToggleWatched = ::toggleWatchedSelected,
+                onDelete = ::deleteSelected
+            )
         }
     }
 }
