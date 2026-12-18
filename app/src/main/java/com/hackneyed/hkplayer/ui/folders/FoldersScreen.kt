@@ -96,10 +96,12 @@ import com.hackneyed.hkplayer.ui.components.HkIconButton
 import com.hackneyed.hkplayer.ui.components.HomeTab
 import com.hackneyed.hkplayer.ui.components.LocalThumbnailLoader
 import com.hackneyed.hkplayer.ui.components.OneUiHeader
+import com.hackneyed.hkplayer.ui.components.ThumbnailGeneration
 import com.hackneyed.hkplayer.ui.components.VideoRow
 import com.hackneyed.hkplayer.ui.components.nestedScrollConnection
 import com.hackneyed.hkplayer.ui.components.rememberCollapsibleHeaderState
 import com.hackneyed.hkplayer.ui.components.rememberDelayedLoading
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 private enum class FolderSort(val label: String) {
@@ -149,6 +151,8 @@ fun FoldersScreen(
     val focusManager = LocalFocusManager.current
     val searchFocus = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val thumbnailLoader = LocalThumbnailLoader.current
+    val regenScope = rememberCoroutineScope()
 
     LaunchedEffect(searchActive) {
         if (searchActive) {
@@ -294,6 +298,17 @@ fun FoldersScreen(
                                 overflowOpen = false
                                 repository.invalidate()
                                 refreshKey++
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Regenerate thumbnails") },
+                            onClick = {
+                                overflowOpen = false
+                                thumbnailLoader.memoryCache?.clear()
+                                regenScope.launch(Dispatchers.IO) {
+                                    thumbnailLoader.diskCache?.clear()
+                                }
+                                ThumbnailGeneration.bump()
                             }
                         )
                         DropdownMenuItem(

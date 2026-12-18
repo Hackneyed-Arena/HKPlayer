@@ -68,9 +68,10 @@ fun VideoThumbnail(
     requestWidth: Int = 320
 ) {
     val context = LocalContext.current
+    val generation = ThumbnailGeneration.value
     // Stable, size-bounded request: rebuilt only when the video changes, and
     // the size lets the system provide an already-downscaled thumbnail.
-    val request = remember(video.uri, requestWidth) {
+    val request = remember(video.uri, requestWidth, generation) {
         ImageRequest.Builder(context)
             .data(video.uri)
             .size(requestWidth, requestWidth * 9 / 16)
