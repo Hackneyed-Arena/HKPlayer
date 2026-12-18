@@ -21,7 +21,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -92,7 +91,6 @@ fun SettingsScreen(
                         settingsStore.update { it.copy(autoRotateByVideo = value) }
                     }
                 )
-                RowDivider()
                 SettingSwitchRow(
                     title = "Swipe gestures",
                     description = "Brightness, volume and seek gestures in the player",
@@ -101,7 +99,6 @@ fun SettingsScreen(
                         settingsStore.update { it.copy(playerGestures = value) }
                     }
                 )
-                RowDivider()
                 SettingSwitchRow(
                     title = "Double-tap to seek",
                     description = "Double-tap the left or right side of the video",
@@ -110,7 +107,6 @@ fun SettingsScreen(
                         settingsStore.update { it.copy(doubleTapSeek = value) }
                     }
                 )
-                RowDivider()
                 SettingSwitchRow(
                     title = "Hold for 2x speed",
                     description = "Press and hold the video for temporary 2x playback",
@@ -119,7 +115,6 @@ fun SettingsScreen(
                         settingsStore.update { it.copy(holdToSpeed = value) }
                     }
                 )
-                RowDivider()
                 SettingSwitchRow(
                     title = "Auto picture-in-picture",
                     description = "Enter PiP when leaving the app during playback",
@@ -265,11 +260,3 @@ private fun SettingSwitchRow(
     }
 }
 
-@Composable
-private fun RowDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(start = 16.dp),
-        thickness = 1.dp,
-        color = MaterialTheme.colorScheme.outlineVariant
-    )
-}
