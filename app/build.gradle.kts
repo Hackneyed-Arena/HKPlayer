@@ -20,8 +20,7 @@ android {
     }
 
     buildTypes {
-        // Non-debuggable install of the debug sources (debug-signed).
-        // Debuggable builds run interpreted on ART, which makes long lists
+        // Non-debuggable install of the debug sources (debug-signed).        // Debuggable builds run interpreted on ART, which makes long lists
         // stutter; use this variant to feel real-world performance:
         //   ./gradlew installBenchmark
         create("benchmark") {
@@ -42,6 +41,15 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    // One APK per ABI instead of one fat APK with every native library.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = false
+        }
     }
 }
 
