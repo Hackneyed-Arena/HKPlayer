@@ -143,6 +143,14 @@ fun SettingsScreen(
                         settingsStore.update { it.copy(autoPictureInPicture = value) }
                     }
                 )
+                SettingSwitchRow(
+                    title = "Background audio",
+                    description = "Keep sound playing when the screen is off or the app is in the background",
+                    checked = settings.backgroundAudio,
+                    onCheckedChange = { value ->
+                        settingsStore.update { it.copy(backgroundAudio = value) }
+                    }
+                )
             }
 
             SettingsCard {

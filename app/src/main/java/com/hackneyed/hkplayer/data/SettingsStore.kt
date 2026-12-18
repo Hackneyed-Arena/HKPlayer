@@ -29,7 +29,8 @@ data class AppSettings(
     val volumeBoost: Float = 1f,
     val dialogueNormalization: Boolean = false,
     val autoMatchSubtitles: Boolean = true,
-    val subtitleFolderUri: String? = null
+    val subtitleFolderUri: String? = null,
+    val backgroundAudio: Boolean = false
 )
 
 /** Persists [AppSettings] and exposes them as a hot [StateFlow]. */
@@ -60,6 +61,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_DIALOGUE_NORM, next.dialogueNormalization)
             .putBoolean(KEY_AUTO_MATCH_SUBS, next.autoMatchSubtitles)
             .putString(KEY_SUBTITLE_FOLDER, next.subtitleFolderUri)
+            .putBoolean(KEY_BACKGROUND_AUDIO, next.backgroundAudio)
             .apply()
     }
 
@@ -80,7 +82,8 @@ class SettingsStore(context: Context) {
         volumeBoost = prefs.getFloat(KEY_VOLUME_BOOST, 1f),
         dialogueNormalization = prefs.getBoolean(KEY_DIALOGUE_NORM, false),
         autoMatchSubtitles = prefs.getBoolean(KEY_AUTO_MATCH_SUBS, true),
-        subtitleFolderUri = prefs.getString(KEY_SUBTITLE_FOLDER, null)
+        subtitleFolderUri = prefs.getString(KEY_SUBTITLE_FOLDER, null),
+        backgroundAudio = prefs.getBoolean(KEY_BACKGROUND_AUDIO, false)
     )
 
     private companion object {
@@ -100,5 +103,6 @@ class SettingsStore(context: Context) {
         const val KEY_DIALOGUE_NORM = "dialogue_normalization"
         const val KEY_AUTO_MATCH_SUBS = "auto_match_subtitles"
         const val KEY_SUBTITLE_FOLDER = "subtitle_folder_uri"
+        const val KEY_BACKGROUND_AUDIO = "background_audio"
     }
 }

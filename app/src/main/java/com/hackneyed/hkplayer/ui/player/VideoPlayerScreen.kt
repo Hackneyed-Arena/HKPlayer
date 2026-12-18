@@ -119,6 +119,8 @@ import com.hackneyed.hkplayer.data.PlaybackStore
 import com.hackneyed.hkplayer.data.SettingsStore
 import com.hackneyed.hkplayer.data.SubtitleMatcher
 import com.hackneyed.hkplayer.data.formatDuration
+import com.hackneyed.hkplayer.playback.AudioOnlyBridge
+import com.hackneyed.hkplayer.playback.PlaybackService
 import com.hackneyed.hkplayer.player.FallbackPlayerController
 import com.hackneyed.hkplayer.player.PlayerController
 import com.hackneyed.hkplayer.player.PlayerState
@@ -507,6 +509,8 @@ fun VideoPlayerScreen(
     val latestTitle by rememberUpdatedState(title)
     DisposableEffect(controller) {
         onDispose {
+            PlaybackService.stop(context)
+            AudioOnlyBridge.clear()
             val snapshot = latestState
             if (snapshot.durationMs > 0 && snapshot.positionMs > 0) {
                 if (snapshot.positionMs >= snapshot.durationMs - 2_000) {
@@ -529,11 +533,57 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Pause when the app is truly backgrounded (not PiP).
+    // Background audio: keep a media session + foreground notification alive
+    // while the player screen is open so sound continues with the screen off.
+    LaunchedEffect(controller, appSettings.backgroundAudio) {
+        if (!appSettings.backgroundAudio) {
+            AudioOnlyBridge.clear()
+            PlaybackService.stop(context)
+            return@LaunchedEffect
+        }
+        AudioOnlyBridge.onPlay = { controller.play() }
+        AudioOnlyBridge.onPause = { controller.pause() }
+        AudioOnlyBridge.onSeekTo = { controller.seekTo(it) }
+        AudioOnlyBridge.onStop = { controller.pause() }
+    }
+    LaunchedEffect(
+        appSettings.backgroundAudio,
+        state.isPlaying,
+        state.durationMs,
+        state.positionMs / 5_000,
+        title
+    ) {
+        if (!appSettings.backgroundAudio) return@LaunchedEffect
+        if (AudioOnlyBridge.serviceActive) {
+            PlaybackService.update(
+                context,
+                latestTitle,
+                videoUri.toString(),
+                latestState.isPlaying,
+                latestState.positionMs,
+                latestState.durationMs
+            )
+        } else if (latestState.isPlaying) {
+            PlaybackService.start(
+                context,
+                latestTitle,
+                videoUri.toString(),
+                latestState.isPlaying,
+                latestState.positionMs,
+                latestState.durationMs
+            )
+        }
+    }
+
+    // Pause when the app is truly backgrounded (not PiP), unless the user
+    // asked for audio to keep playing in the background.
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, appSettings.backgroundAudio) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && activity?.isInPictureInPictureMode != true) {
+            if (event == Lifecycle.Event.ON_STOP &&
+                activity?.isInPictureInPictureMode != true &&
+                !appSettings.backgroundAudio
+            ) {
                 controller.pause()
             }
         }
@@ -541,11 +591,13 @@ fun VideoPlayerScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Closing the PiP window stops playback instead of leaving audio running.
-    DisposableEffect(activity, lifecycleOwner) {
+    // Closing the PiP window stops playback instead of leaving audio running,
+    // unless background audio is enabled.
+    DisposableEffect(activity, lifecycleOwner, appSettings.backgroundAudio) {
         val listener = Consumer<PictureInPictureModeChangedInfo> { info ->
             if (!info.isInPictureInPictureMode &&
-                !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                !lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+                !appSettings.backgroundAudio
             ) {
                 controller.pause()
             }
