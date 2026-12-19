@@ -28,7 +28,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -152,9 +151,9 @@ private fun LicensesDialog(onDismiss: () -> Unit) {
                             modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
                         )
                         Text(
-                            text = text,
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
+                            text = reflowLicense(text),
+                            fontSize = 11.sp,
+                            lineHeight = 17.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -171,3 +170,30 @@ private fun LicensesDialog(onDismiss: () -> Unit) {
 }
 
 private const val LICENSE_DIR = "licenses"
+
+/**
+ * The bundled texts are hard-wrapped for a terminal: join the lines of each
+ * paragraph so the dialog can wrap them to its own width instead of showing
+ * ragged, double-wrapped fragments.
+ */
+private fun reflowLicense(text: String): String {
+    val out = StringBuilder()
+    val paragraph = StringBuilder()
+    fun flush() {
+        if (paragraph.isNotEmpty()) {
+            out.append(paragraph).append("\n\n")
+            paragraph.clear()
+        }
+    }
+    text.lineSequence().forEach { raw ->
+        val line = raw.trim()
+        if (line.isEmpty()) {
+            flush()
+        } else {
+            if (paragraph.isNotEmpty()) paragraph.append(' ')
+            paragraph.append(line)
+        }
+    }
+    flush()
+    return out.toString().trim()
+}
