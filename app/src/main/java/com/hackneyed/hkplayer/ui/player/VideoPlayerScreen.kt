@@ -137,6 +137,7 @@ import com.hackneyed.hkplayer.player.ResizeMode
 import com.hackneyed.hkplayer.player.TrackOption
 import com.hackneyed.hkplayer.ui.components.HkIconButton
 import kotlin.math.roundToInt
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -165,12 +166,17 @@ fun VideoPlayerScreen(
     val preferredEngine = remember { settingsStore.settings.value.enginePreference }
     var controllerOrNull by remember(videoUri) { mutableStateOf<PlayerController?>(null) }
     LaunchedEffect(videoUri) {
-        val created = if (preferredEngine == EnginePreference.MPV) {
-            withContext(MpvEngine.dispatcher) {
+        // Non-cancellable: if the screen is left while mpv is initializing,
+        // withContext would otherwise discard the constructed player and its
+        // mpv singleton count would leak, blocking every later video.
+        val created = withContext(NonCancellable) {
+            if (preferredEngine == EnginePreference.MPV) {
+                withContext(MpvEngine.dispatcher) {
+                    FallbackPlayerController(context, videoUri, startMs, preferredEngine)
+                }
+            } else {
                 FallbackPlayerController(context, videoUri, startMs, preferredEngine)
             }
-        } else {
-            FallbackPlayerController(context, videoUri, startMs, preferredEngine)
         }
         if (isActive) controllerOrNull = created else created.release()
     }

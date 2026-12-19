@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
@@ -98,7 +99,9 @@ class FallbackPlayerController(
         usingFallback = true
         pendingSeekMs = seekAfter
         scope.launch {
-            val mpv = withContext(MpvEngine.dispatcher) {
+            // Non-cancellable so a cancelled scope cannot discard the newly
+            // constructed mpv player and leak the singleton count.
+            val mpv = withContext(NonCancellable + MpvEngine.dispatcher) {
                 MpvPlayerController(context, mediaUri, positionMs)
             }
             if (released) {
