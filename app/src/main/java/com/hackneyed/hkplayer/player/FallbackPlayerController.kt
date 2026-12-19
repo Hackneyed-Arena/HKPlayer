@@ -2,6 +2,7 @@ package com.hackneyed.hkplayer.player
 
 import android.content.Context
 import android.net.Uri
+import com.hackneyed.hkplayer.data.EngineMemory
 import com.hackneyed.hkplayer.data.EnginePreference
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -34,6 +35,7 @@ class FallbackPlayerController(
 ) : PlayerController {
 
     private val allowFallback = preferredEngine == EnginePreference.AUTO
+    private val engineMemory = EngineMemory(context)
 
     private val _state = MutableStateFlow(PlayerState())
     override val state = _state.asStateFlow()
@@ -53,7 +55,10 @@ class FallbackPlayerController(
     private var dialogueNormalization = PlaybackStyle.dialogueNormalization
 
     init {
-        if (preferredEngine == EnginePreference.MPV) {
+        // Skip ExoPlayer entirely for files it already failed on.
+        if (preferredEngine == EnginePreference.MPV ||
+            (allowFallback && engineMemory.needsMpv(mediaUri))
+        ) {
             usingFallback = true
             bind(MpvPlayerController(context, mediaUri, startPositionMs, localPath))
         } else {
@@ -99,6 +104,8 @@ class FallbackPlayerController(
     private fun switchToFallback(positionMs: Long, seekAfter: Long? = null) {
         if (usingFallback || released) return
         usingFallback = true
+        // Next time open this file directly in mpv.
+        engineMemory.remember(mediaUri)
         pendingSeekMs = seekAfter
         scope.launch {
             // Wait for the previous instance first; this wait is cancellable.
