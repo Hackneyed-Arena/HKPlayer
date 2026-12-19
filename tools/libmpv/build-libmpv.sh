@@ -27,8 +27,10 @@ Usage: tools/libmpv/build-libmpv.sh [options]
 Builds a patched libmpv AAR and installs it at app/libs/libmpv-local.aar.
 
 Options:
-  --arch <arch>      Architecture to build: arm64 (default), armv7l, x86,
-                     x86_64. Repeat for several (all end up in one AAR).
+  --arch <arch>      Architecture to build: armv7l, arm64, x86, x86_64.
+                     Repeatable; defaults to all four (the app ships ABI
+                     splits for every one of them). Use e.g. --arch arm64
+                     for a quick single-ABI iteration.
   --clean            Clean the build directories before compiling.
   --skip-download    Sources are already downloaded: build offline.
   --patch-only       Only apply the FFmpeg filter patch, then exit.
@@ -52,7 +54,8 @@ while [[ $# -gt 0 ]]; do
         *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
     esac
 done
-[[ ${#arches[@]} -eq 0 ]] && arches=(arm64)
+# HK Player ships ABI splits for all four architectures, so the AAR must too.
+[[ ${#arches[@]} -eq 0 ]] && arches=(armv7l arm64 x86 x86_64)
 
 # ---- 1. Checkout ----------------------------------------------------------
 if [[ ! -d "$SRC/.git" ]]; then
