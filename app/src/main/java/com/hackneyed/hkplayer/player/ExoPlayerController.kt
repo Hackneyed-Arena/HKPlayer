@@ -1,6 +1,7 @@
 package com.hackneyed.hkplayer.player
 
 import android.content.Context
+import android.view.MotionEvent
 import android.graphics.Color as AndroidColor
 import android.media.audiofx.LoudnessEnhancer
 import android.provider.OpenableColumns
@@ -365,7 +366,7 @@ class ExoPlayerController(
         AndroidView(
             modifier = modifier,
             factory = { ctx ->
-                PlayerView(ctx).apply {
+                GesturePassThroughPlayerView(ctx).apply {
                     useController = false
                     player = this@ExoPlayerController.player
                     setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
@@ -490,4 +491,18 @@ private fun languageName(code: String): String = when (code.lowercase()) {
     "ko" -> "Korean"
     "zh" -> "Chinese"
     else -> code.uppercase()
+}
+
+/**
+ * A [PlayerView] used purely for video output and subtitle rendering. It never
+ * consumes touch events, so the Compose gesture layer above it keeps working
+ * (PlayerView otherwise swallows the whole stream, killing taps and swipes).
+ */
+private class GesturePassThroughPlayerView(context: Context) : PlayerView(context) {
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        super.dispatchTouchEvent(event)
+        // Never report the event as handled, whatever the children did with
+        // it: the Compose gesture layer above owns taps, swipes and pinch.
+        return false
+    }
 }
