@@ -325,11 +325,10 @@ fun HKPlayerNavHost(
         // Only one player screen may exist: a leftover entry in the back stack
         // keeps the mpv singleton alive and the new player would wait for it
         // forever ("tapping a video does nothing" until the app is restarted).
-        navController.currentBackStack.value
-            .lastOrNull { it.destination.route?.startsWith("player?") == true }
-            ?.let { stale ->
-                runCatching { navController.popBackStack(stale.destination.id, inclusive = true) }
-            }
+        navController.graph.findNode("player?uri={uri}&title={title}&startMs={startMs}" +
+            "&w={w}&h={h}&path={path}")?.let { stale ->
+            runCatching { navController.popBackStack(stale.id, inclusive = true) }
+        }
         navController.navigate(route)
     }
 
@@ -453,7 +452,8 @@ fun HKPlayerNavHost(
             arguments = listOf(navArgument("serverId") { type = NavType.StringType })
         ) { backStackEntry ->
             val serverId = backStackEntry.arguments?.getString("serverId").orEmpty()
-            val server = shareStore.servers.value.firstOrNull { it.id == serverId }
+            val servers by shareStore.servers.collectAsStateWithLifecycle()
+            val server = servers.firstOrNull { it.id == serverId }
             if (server != null) {
                 WebDavScreen(
                     server = server,
@@ -654,14 +654,22 @@ fun MediaPermissionGate(content: @Composable () -> Unit) {
     }
 }
 
-private fun mediaPermissions(): Array<String> = when {
-    Build.VERSION.SDK_INT >= 34 -> arrayOf(
-        Manifest.permission.READ_MEDIA_VIDEO,
-        "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
-    )
+private fun mediaPermissions(): Array<String> {
+    val media = when {
+        Build.VERSION.SDK_INT >= 34 -> arrayOf(
+            Manifest.permission.READ_MEDIA_VIDEO,
+            "android.permission.READ_MEDIA_VISUAL_USER_SELECTED"
+        )
 
-    Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
-    else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_VIDEO)
+        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+    // The playback notification needs this from Android 13 on.
+    return if (Build.VERSION.SDK_INT >= 33) {
+        media + Manifest.permission.POST_NOTIFICATIONS
+    } else {
+        media
+    }
 }
 
 private fun hasMediaPermission(context: Context): Boolean {

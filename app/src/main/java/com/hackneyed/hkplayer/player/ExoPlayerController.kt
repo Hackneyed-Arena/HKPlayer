@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
  * Swapping the backend later (e.g. to LibVLC) means writing another
  * implementation of the same interface - the Compose UI stays untouched.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class ExoPlayerController(
     context: Context,
     mediaUri: Uri,
@@ -440,6 +441,7 @@ internal fun audioCodecName(mime: String): String = when (mime) {
 }
 
 /** Dynamic range reported by a video [Format], used for HDR consistency checks. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal fun hdrTypeName(format: Format): String {
     val codecs = format.codecs?.lowercase().orEmpty()
     val mime = format.sampleMimeType?.lowercase().orEmpty()
