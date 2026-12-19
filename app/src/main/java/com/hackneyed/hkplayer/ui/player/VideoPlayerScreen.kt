@@ -164,20 +164,7 @@ fun VideoPlayerScreen(
     val activity = remember(context) { context.findActivity() }
     // Creating an mpv player opens the media through MediaProvider, which can
     // block for seconds: never do it on the main thread (it caused an ANR).
-    val preferredEngine = remember {
-        val settings = settingsStore.settings.value
-        // mpv's software gain hard-clips above 100% and this libmpv build has
-        // no limiter. ExoPlayer boosts through LoudnessEnhancer, which limits
-        // cleanly, so boosted playback uses it first even when mpv is
-        // preferred; mpv still takes over if Exo cannot play the file.
-        if (settings.volumeBoostEnabled &&
-            settings.enginePreference == EnginePreference.MPV
-        ) {
-            EnginePreference.AUTO
-        } else {
-            settings.enginePreference
-        }
-    }
+    val preferredEngine = remember { settingsStore.settings.value.enginePreference }
     var controllerOrNull by remember(videoUri) { mutableStateOf<PlayerController?>(null) }
     LaunchedEffect(videoUri) {
         // Wait (cancellably) for the previous mpv instance to finish tearing
