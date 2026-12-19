@@ -90,7 +90,7 @@ class MpvPlayerController(
     // thread (this caused an input-dispatch ANR).
     private val scope = CoroutineScope(SupervisorJob() + MpvEngine.dispatcher)
     private var released = false
-    private var pendingSeekMs: Long? = startPositionMs.takeIf { it > 0 }
+    private var pendingSeekMs: Long? = null
     private var mediaFd: ParcelFileDescriptor? = null
     private var mpvFd: ParcelFileDescriptor? = null
     private var mediaTarget: String = ""
@@ -269,6 +269,11 @@ class MpvPlayerController(
         // `volume` property itself is only used for ducking/mute.
         MPVLib.setOptionString("volume-max", "200")
         MPVLib.setOptionString("volume", "100")
+        if (startPositionMs > 0) {
+            // Let mpv seek during loading: otherwise it shows the first frame
+            // of the file and then visibly jumps to the resume position.
+            MPVLib.setOptionString("start", (startPositionMs / 1000.0).toString())
+        }
         // Software Dolby decoding + FUSE-backed reads need a little slack to
         // avoid audio underruns.
         MPVLib.setOptionString("audio-buffer", "0.5")
