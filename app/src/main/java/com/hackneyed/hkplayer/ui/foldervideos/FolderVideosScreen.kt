@@ -318,7 +318,7 @@ fun FolderVideosScreen(
         )
 
         // ---- Content -----------------------------------------------------
-        Box(modifier = Modifier.weight(1f)) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             when {
                 showLoading -> CircularProgressIndicator(
                     modifier = Modifier.align(Alignment.Center),
