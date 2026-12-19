@@ -261,8 +261,9 @@ class MpvPlayerController(
         )
         MPVLib.setOptionString("sub-delay", (PlaybackStyle.subtitleDelayMs / 1000.0).toString())
         MPVLib.setOptionString("audio-delay", (PlaybackStyle.audioDelayMs / 1000.0).toString())
-        // Allow boosting past the normal 100% up to 200%.
-        MPVLib.setOptionString("volume-max", "200")
+        // Allow boosting past the normal 100%. Capped at 150%: this libmpv
+        // build has no limiter/compressor filter, so more gain just hard-clips.
+        MPVLib.setOptionString("volume-max", "150")
         MPVLib.setOptionString("volume", "100")
         // Software Dolby decoding + FUSE-backed reads need a little slack to
         // avoid audio underruns.
@@ -462,7 +463,9 @@ class MpvPlayerController(
     }
 
     override fun setVolumeBoost(boost: Float) {
-        baseVolumePercent = boost.coerceIn(1f, 2f) * 100.0
+        // No limiter is available in this libmpv build: cap the gain so the
+        // remaining range does not just hard-clip. The UI range matches.
+        baseVolumePercent = boost.coerceIn(1f, 1.5f) * 100.0
         if (!released && !ducked) {
             MPVLib.setPropertyDouble("volume", baseVolumePercent)
         }
