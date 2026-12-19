@@ -81,12 +81,21 @@ class ExoPlayerController(
 
     /**
      * ExoPlayer's volume is capped at 1.0, so extra gain goes through a
-     * [LoudnessEnhancer] attached to its audio session instead.
+     * [LoudnessEnhancer] attached to its audio session instead. The session
+     * only exists once the audio sink is initialized, so the effect is
+     * attached from [Player.Listener.onAudioSessionIdChanged] (creating it
+     * earlier fails with AudioEffect.ERROR_INVALID_OPERATION).
      */
     private var loudnessEnhancer: LoudnessEnhancer? = null
+    private var enhancerSessionId = C.AUDIO_SESSION_ID_UNSET
+    private var volumeBoost = 1f
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = refresh()
+
+        override fun onAudioSessionIdChanged(audioSessionId: Int) {
+            attachLoudnessEnhancer(audioSessionId)
+        }
 
         override fun onPlayerError(error: PlaybackException) {
             _state.update {
@@ -100,12 +109,7 @@ class ExoPlayerController(
 
     init {
         player.addListener(listener)
-        runCatching {
-            LoudnessEnhancer(player.audioSessionId).apply {
-                enabled = false
-                loudnessEnhancer = this
-            }
-        }
+        attachLoudnessEnhancer(player.audioSessionId)
         scope.launch {
             while (isActive) {
                 if (player.playWhenReady) syncPosition()
@@ -248,10 +252,31 @@ class ExoPlayerController(
     }
 
     override fun setVolumeBoost(boost: Float) {
+        volumeBoost = boost
+        applyVolumeBoost()
+    }
+
+    /** (Re)attaches the enhancer to a live audio session and applies the boost. */
+    private fun attachLoudnessEnhancer(audioSessionId: Int) {
+        if (audioSessionId == C.AUDIO_SESSION_ID_UNSET || audioSessionId == 0) return
+        if (audioSessionId == enhancerSessionId) return
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
+        enhancerSessionId = audioSessionId
+        runCatching {
+            LoudnessEnhancer(audioSessionId).apply {
+                enabled = false
+                loudnessEnhancer = this
+            }
+        }
+        applyVolumeBoost()
+    }
+
+    private fun applyVolumeBoost() {
         val enhancer = loudnessEnhancer ?: return
         runCatching {
-            enhancer.setTargetGain(boostMillibels(boost))
-            enhancer.enabled = boost > 1.001f
+            enhancer.setTargetGain(boostMillibels(volumeBoost))
+            enhancer.enabled = volumeBoost > 1.001f
         }
     }
 
@@ -330,6 +355,7 @@ class ExoPlayerController(
         player.removeListener(listener)
         runCatching { loudnessEnhancer?.release() }
         loudnessEnhancer = null
+        enhancerSessionId = C.AUDIO_SESSION_ID_UNSET
         player.release()
     }
 
