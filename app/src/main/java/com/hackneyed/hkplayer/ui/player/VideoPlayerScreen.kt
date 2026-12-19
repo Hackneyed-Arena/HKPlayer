@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -106,6 +107,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -1576,7 +1578,14 @@ private fun TrackSelectionDialog(
             )
         },
         text = {
-            Column {
+            // Track lists can be long (many embedded subtitles): cap the height
+            // so the column actually scrolls instead of being clipped.
+            val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.5f).dp
+            Column(
+                modifier = Modifier
+                    .heightIn(max = maxListHeight)
+                    .verticalScroll(rememberScrollState())
+            ) {
                 SectionLabel("Audio Tracks")
                 if (audioTracks.isEmpty()) {
                     Text(
