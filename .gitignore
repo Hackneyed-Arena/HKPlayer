@@ -8,3 +8,5 @@
 .externalNativeBuild
 .cxx
 local.properties
+# Built by tools/libmpv/build-libmpv.sh
+/app/libs/libmpv-local.aar

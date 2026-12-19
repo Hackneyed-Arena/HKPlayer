@@ -72,7 +72,14 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.coil.compose)
     implementation(libs.coil.video)
-    implementation(libs.libmpv)
+    // A libmpv AAR built locally by tools/libmpv/build-libmpv.sh takes
+    // precedence: it carries the FFmpeg audio filters the published one lacks.
+    val localLibmpv = file("libs/libmpv-local.aar")
+    if (localLibmpv.exists()) {
+        implementation(files(localLibmpv))
+    } else {
+        implementation(libs.libmpv)
+    }
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
