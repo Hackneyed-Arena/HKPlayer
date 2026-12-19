@@ -298,9 +298,6 @@ fun HKPlayerNavHost(
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
-    var pendingOpenJob by remember {
-        mutableStateOf<kotlinx.coroutines.Job?>(null)
-    }
 
     fun openTab(tab: HomeTab) {
         navController.navigate(tab.route) {
@@ -316,9 +313,21 @@ fun HKPlayerNavHost(
             "&startMs=$startMs" +
             "&w=$width&h=$height"
 
+    fun navigateToPlayer(route: String) {
+        // Only one player screen may exist: a leftover entry in the back stack
+        // keeps the mpv singleton alive and the new player would wait for it
+        // forever ("tapping a video does nothing" until the app is restarted).
+        navController.currentBackStack.value
+            .lastOrNull { it.destination.route?.startsWith("player?") == true }
+            ?.let { stale ->
+                runCatching { navController.popBackStack(stale.destination.id, inclusive = true) }
+            }
+        navController.navigate(route)
+    }
+
     fun openUri(uri: Uri, title: String, startMs: Long = 0L, width: Int = 0, height: Int = 0) {
         PlaybackQueue.clear()
-        navController.navigate(playerRoute(uri, title, startMs, width, height))
+        navigateToPlayer(playerRoute(uri, title, startMs, width, height))
     }
 
     // ACTION_VIEW deep link: play the shared video.
@@ -336,23 +345,9 @@ fun HKPlayerNavHost(
 
     fun openPlayer(video: VideoItem, startMs: Long) {
         PlaybackQueue.set(video, repository.videos.value ?: listOf(video))
-        val route = playerRoute(video.uri, video.displayName, startMs, video.width, video.height)
-        // Only one player screen may exist: a leftover entry in the back stack
-        // keeps the mpv singleton alive and the new player would wait for it
-        // forever ("tapping a video does nothing" until the app is restarted).
-        navController.currentBackStack.value
-            .lastOrNull { it.destination.route?.startsWith("player?") == true }
-            ?.let { stale ->
-                runCatching { navController.popBackStack(stale.destination.id, inclusive = true) }
-            }
-        // A double tap must not queue two navigations.
-        pendingOpenJob?.cancel()
-        pendingOpenJob = scope.launch {
-            // libmpv is a singleton: wait for a previous player to finish
-            // tearing down before opening the next one.
-            MpvEngine.awaitIdle()
-            navController.navigate(route)
-        }
+        // Open right away: the player screen shows a spinner and waits for the
+        // previous mpv instance there, where closing the screen cancels it.
+        navigateToPlayer(playerRoute(video.uri, video.displayName, startMs, video.width, video.height))
     }
 
     Box(

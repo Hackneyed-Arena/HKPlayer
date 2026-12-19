@@ -166,6 +166,10 @@ fun VideoPlayerScreen(
     val preferredEngine = remember { settingsStore.settings.value.enginePreference }
     var controllerOrNull by remember(videoUri) { mutableStateOf<PlayerController?>(null) }
     LaunchedEffect(videoUri) {
+        // Wait (cancellably) for the previous mpv instance to finish tearing
+        // down: leaving this screen now cancels the wait instead of keeping
+        // the next video blocked.
+        if (preferredEngine == EnginePreference.MPV) MpvEngine.awaitIdle()
         // Non-cancellable: if the screen is left while mpv is initializing,
         // withContext would otherwise discard the constructed player and its
         // mpv singleton count would leak, blocking every later video.

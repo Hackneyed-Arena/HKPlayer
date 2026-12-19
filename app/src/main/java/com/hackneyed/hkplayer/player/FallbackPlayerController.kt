@@ -99,6 +99,8 @@ class FallbackPlayerController(
         usingFallback = true
         pendingSeekMs = seekAfter
         scope.launch {
+            // Wait for the previous instance first; this wait is cancellable.
+            MpvEngine.awaitIdle()
             // Non-cancellable so a cancelled scope cannot discard the newly
             // constructed mpv player and leak the singleton count.
             val mpv = withContext(NonCancellable + MpvEngine.dispatcher) {
