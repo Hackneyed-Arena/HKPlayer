@@ -1,5 +1,5 @@
---- a/buildscripts/scripts/ffmpeg.sh	2026-12-19 14:22:48.656353178 +0530
-+++ b/buildscripts/scripts/ffmpeg.sh	2026-12-19 14:22:48.668700462 +0530
+--- a/buildscripts/scripts/ffmpeg.sh
++++ b/buildscripts/scripts/ffmpeg.sh
 @@ -30,7 +30,9 @@
  	--enable-{jni,mediacodec,mbedtls,libdav1d} --disable-vulkan \
  	--disable-static --enable-shared --enable-{gpl,version3} \
@@ -7,7 +7,7 @@
 -	--disable-{muxers,encoders,devices,filters} \
 +	--disable-{muxers,encoders,devices} \
 +	--disable-filters \
-+	--enable-filter=alimiter,dynaudnorm,acompressor,loudnorm \
++	--enable-filter=aresample,alimiter,dynaudnorm,acompressor,loudnorm \
  	--disable-v4l2-m2m
  
  make -j$cores

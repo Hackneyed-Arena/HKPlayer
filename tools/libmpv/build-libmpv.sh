@@ -100,10 +100,11 @@ if [[ -z "$aar" ]]; then
 fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-unzip -oq "$aar" 'lib/*/libavfilter.so' -d "$tmp"
+# Native libraries live under jni/<abi>/ inside an AAR.
+unzip -oq "$aar" 'jni/*/libavfilter.so' -d "$tmp"
 missing=()
 for f in alimiter dynaudnorm acompressor loudnorm; do
-    if ! strings "$tmp"/lib/*/libavfilter.so | grep -qx "$f"; then
+    if ! strings "$tmp"/jni/*/libavfilter.so | grep -qx "$f"; then
         missing+=("$f")
     fi
 done
