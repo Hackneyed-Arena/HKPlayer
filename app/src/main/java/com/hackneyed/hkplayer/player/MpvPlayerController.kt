@@ -101,7 +101,11 @@ class MpvPlayerController(
         appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var resumeOnFocusGain = false
     private var ducked = false
-    private var baseVolumePercent = 100.0
+    // mpv's `volume` property is cubic (200% = +18 dB) and is applied by the
+    // AO *after* the filter chain, so it is only used for ducking/mute. The
+    // 100-200% boost goes through a volume filter in front of a limiter.
+    private var boostGain = 1f
+    private var dialogueNormalization = false
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         if (released) return@OnAudioFocusChangeListener
         // Listener runs on the main looper; mpv calls go to the mpv thread.
@@ -119,13 +123,13 @@ class MpvPlayerController(
 
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                     ducked = true
-                    MPVLib.setPropertyDouble("volume", baseVolumePercent * 0.3)
+                    MPVLib.setPropertyDouble("volume", 30.0)
                 }
 
                 AudioManager.AUDIOFOCUS_GAIN -> {
                     if (ducked) {
                         ducked = false
-                        MPVLib.setPropertyDouble("volume", baseVolumePercent)
+                        MPVLib.setPropertyDouble("volume", 100.0)
                     }
                     if (resumeOnFocusGain) {
                         resumeOnFocusGain = false
@@ -261,9 +265,9 @@ class MpvPlayerController(
         )
         MPVLib.setOptionString("sub-delay", (PlaybackStyle.subtitleDelayMs / 1000.0).toString())
         MPVLib.setOptionString("audio-delay", (PlaybackStyle.audioDelayMs / 1000.0).toString())
-        // Allow boosting past the normal 100%. Capped at 150%: this libmpv
-        // build has no limiter/compressor filter, so more gain just hard-clips.
-        MPVLib.setOptionString("volume-max", "150")
+        // Volume boost up to 200% is applied by the audio filter chain; the
+        // `volume` property itself is only used for ducking/mute.
+        MPVLib.setOptionString("volume-max", "200")
         MPVLib.setOptionString("volume", "100")
         // Software Dolby decoding + FUSE-backed reads need a little slack to
         // avoid audio underruns.
@@ -463,20 +467,45 @@ class MpvPlayerController(
     }
 
     override fun setVolumeBoost(boost: Float) {
-        // No limiter is available in this libmpv build: cap the gain so the
-        // remaining range does not just hard-clip. The UI range matches.
-        baseVolumePercent = boost.coerceIn(1f, 1.5f) * 100.0
-        if (!released && !ducked) {
-            MPVLib.setPropertyDouble("volume", baseVolumePercent)
+        val gain = boost.coerceIn(1f, 2f)
+        if (kotlin.math.abs(gain - boostGain) < 0.005f) return
+        val wasBoosted = boostGain > 1.001f
+        boostGain = gain
+        if (AUDIO_FILTERS_AVAILABLE && wasBoosted && gain > 1.001f) {
+            // Keep the chain stable while dragging: only retune the gain.
+            MPVLib.command(arrayOf("af-command", "hkboost", "level_in", gain.toString()))
+        } else {
+            rebuildAudioFilters()
         }
     }
 
     override fun setDialogueNormalization(enabled: Boolean) {
-        // The bundled libmpv has a minimal FFmpeg without dynaudnorm; setting
-        // it would fail the whole audio filter chain. Re-enable with the
-        // rebuilt AAR.
-        if (!AUDIO_FILTERS_AVAILABLE) return
-        if (!released) MPVLib.setPropertyString("af", if (enabled) "dynaudnorm" else "")
+        if (dialogueNormalization == enabled) return
+        dialogueNormalization = enabled
+        rebuildAudioFilters()
+    }
+
+    /**
+     * Boost gain runs inside the filter chain (not the `volume` property,
+     * which is applied afterwards at the AO) so the limiter can catch the
+     * peaks. `alimiter` only attenuates above its limit, so loudness rises
+     * without hard clipping.
+     */
+    private fun rebuildAudioFilters() {
+        if (released || !AUDIO_FILTERS_AVAILABLE) return
+        val filters = buildList {
+            if (dialogueNormalization) add("dynaudnorm")
+            if (boostGain > 1.001f) {
+                // One lavfi graph: level_in is the boost, the limiter keeps
+                // the peaks below full scale. Both are runtime options, so
+                // level_in can be retuned with af-command while dragging.
+                add(
+                    "@hkboost:lavfi=[alimiter@hkboost=level_in=$boostGain" +
+                        ":limit=0.95:attack=5:release=50:level=0]"
+                )
+            }
+        }
+        MPVLib.setPropertyString("af", filters.joinToString(","))
     }
 
     override fun setResizeMode(mode: ResizeMode) {
@@ -597,10 +626,10 @@ class MpvPlayerController(
     companion object {
         /**
          * Whether the bundled libmpv was built with the FFmpeg audio filters
-         * (dynaudnorm, alimiter, ...). The current AAR ships a minimal
-         * libavfilter; flip this when the rebuilt libmpv AAR is in place.
+         * (dynaudnorm, alimiter, ...). The AAR built by
+         * tools/libmpv/build-libmpv.sh has them; the published one does not.
          */
-        const val AUDIO_FILTERS_AVAILABLE = false
+        const val AUDIO_FILTERS_AVAILABLE = true
     }
 }
 

@@ -397,14 +397,7 @@ fun VideoPlayerScreen(
             }
         )
     }
-    val volumeRange = when {
-        !appSettings.volumeBoostEnabled -> 1f
-        // mpv's software gain hard-clips and this libmpv build ships no
-        // limiter/compressor filters, so boost is capped while mpv is the
-        // active backend. ExoPlayer boosts through LoudnessEnhancer instead.
-        state.engineName == "libmpv" -> 1.5f
-        else -> 2f
-    }
+    val volumeRange = if (appSettings.volumeBoostEnabled) 2f else 1f
     fun applyVolume(target: Float) {
         val clamped = target.coerceIn(0f, volumeRange)
         appVolume = clamped

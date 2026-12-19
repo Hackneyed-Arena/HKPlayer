@@ -57,7 +57,6 @@ import com.hackneyed.hkplayer.data.LibraryPrefs
 import com.hackneyed.hkplayer.data.AppLockStore
 import com.hackneyed.hkplayer.data.FolderItem
 import com.hackneyed.hkplayer.data.MediaRepository
-import com.hackneyed.hkplayer.player.MpvPlayerController
 import com.hackneyed.hkplayer.ui.components.AboutDialog
 import com.hackneyed.hkplayer.ui.components.HkIconButton
 import com.hackneyed.hkplayer.ui.components.TonalIconCircle
@@ -345,7 +344,7 @@ fun SettingsScreen(
                 )
                 SettingSwitchRow(
                     title = "Volume boost",
-                    description = "Let in-player volume gestures and keys go up to 200% (150% on libmpv)",
+                    description = "Let in-player volume gestures and keys go up to 200%",
                     checked = settings.volumeBoostEnabled,
                     onCheckedChange = { value ->
                         settingsStore.update { it.copy(volumeBoostEnabled = value) }
@@ -353,14 +352,9 @@ fun SettingsScreen(
                 )
                 SettingSwitchRow(
                     title = "Dialogue normalization",
-                    description = if (MpvPlayerController.AUDIO_FILTERS_AVAILABLE) {
-                        "Even out loud and quiet passages (libmpv engine)"
-                    } else {
-                        "Unavailable: the current libmpv build has no dynaudnorm filter"
-                    },
+                    description = "Even out loud and quiet passages (libmpv engine)",
                     checked = settings.dialogueNormalization,
-                    enabled = mpvSettingsEnabled &&
-                        MpvPlayerController.AUDIO_FILTERS_AVAILABLE,
+                    enabled = mpvSettingsEnabled,
                     onCheckedChange = { value ->
                         settingsStore.update { it.copy(dialogueNormalization = value) }
                     }
