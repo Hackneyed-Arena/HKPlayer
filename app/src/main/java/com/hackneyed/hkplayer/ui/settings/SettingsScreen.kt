@@ -540,6 +540,18 @@ fun SettingsScreen(
                 }
             }
 
+            SectionLabel("Updates")
+            SettingsCard {
+                SettingSwitchRow(
+                    title = "Auto-check for updates",
+                    description = "Check GitHub releases when the app opens",
+                    checked = settings.autoCheckUpdates,
+                    onCheckedChange = { value ->
+                        settingsStore.update { it.copy(autoCheckUpdates = value) }
+                    }
+                )
+            }
+
             SectionLabel("App")
             SettingsCard {
                 Row(

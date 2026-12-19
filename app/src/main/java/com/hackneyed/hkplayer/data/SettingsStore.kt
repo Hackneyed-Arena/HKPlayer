@@ -32,7 +32,8 @@ data class AppSettings(
     val subtitleFolderUri: String? = null,
     val backgroundAudio: Boolean = false,
     val autoplayNext: Boolean = true,
-    val continueWatchingShelf: Boolean = false
+    val continueWatchingShelf: Boolean = false,
+    val autoCheckUpdates: Boolean = true
 )
 
 /** Persists [AppSettings] and exposes them as a hot [StateFlow]. */
@@ -66,6 +67,7 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_BACKGROUND_AUDIO, next.backgroundAudio)
             .putBoolean(KEY_AUTOPLAY_NEXT, next.autoplayNext)
             .putBoolean(KEY_CONTINUE_SHELF, next.continueWatchingShelf)
+            .putBoolean(KEY_AUTO_CHECK_UPDATES, next.autoCheckUpdates)
             .apply()
     }
 
@@ -89,7 +91,8 @@ class SettingsStore(context: Context) {
         subtitleFolderUri = prefs.getString(KEY_SUBTITLE_FOLDER, null),
         backgroundAudio = prefs.getBoolean(KEY_BACKGROUND_AUDIO, false),
         autoplayNext = prefs.getBoolean(KEY_AUTOPLAY_NEXT, true),
-        continueWatchingShelf = prefs.getBoolean(KEY_CONTINUE_SHELF, false)
+        continueWatchingShelf = prefs.getBoolean(KEY_CONTINUE_SHELF, false),
+        autoCheckUpdates = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true)
     )
 
     private companion object {
@@ -112,5 +115,6 @@ class SettingsStore(context: Context) {
         const val KEY_BACKGROUND_AUDIO = "background_audio"
         const val KEY_AUTOPLAY_NEXT = "autoplay_next"
         const val KEY_CONTINUE_SHELF = "continue_watching_shelf"
+        const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
     }
 }

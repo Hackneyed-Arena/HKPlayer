@@ -62,7 +62,10 @@ import coil.ImageLoader
 import coil.decode.VideoFrameDecoder
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.hackneyed.hkplayer.data.AppUpdate
 import com.hackneyed.hkplayer.data.MediaRepository
+import com.hackneyed.hkplayer.data.UpdateChecker
+import com.hackneyed.hkplayer.data.UpdateInstaller
 import com.hackneyed.hkplayer.data.AppLockStore
 import com.hackneyed.hkplayer.data.LibraryPrefs
 import com.hackneyed.hkplayer.data.PlaybackHistoryStore
@@ -80,6 +83,8 @@ import com.hackneyed.hkplayer.ui.allvideos.AllVideosScreen
 import com.hackneyed.hkplayer.ui.components.HomeTab
 import com.hackneyed.hkplayer.ui.components.LocalThumbnailLoader
 import com.hackneyed.hkplayer.ui.components.TonalIconCircle
+import com.hackneyed.hkplayer.ui.components.UpdateDialog
+import com.hackneyed.hkplayer.ui.components.UpdateDialogState
 import com.hackneyed.hkplayer.ui.folders.FoldersScreen
 import com.hackneyed.hkplayer.ui.foldervideos.FolderVideosScreen
 import com.hackneyed.hkplayer.ui.history.HistoryScreen
@@ -172,6 +177,23 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
     }
 
     val appSettings by settingsStore.settings.collectAsStateWithLifecycle()
+
+    // In-app updater: check GitHub releases once per launch.
+    val updateScope = rememberCoroutineScope()
+    var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
+    var updateDialogState by remember {
+        mutableStateOf<UpdateDialogState>(UpdateDialogState.Idle)
+    }
+    val currentVersion = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "1.0"
+    }
+    LaunchedEffect(Unit) {
+        if (!settingsStore.settings.value.autoCheckUpdates) return@LaunchedEffect
+        availableUpdate = UpdateChecker.checkForUpdate(currentVersion)
+    }
+
     LaunchedEffect(appSettings) {
         PlaybackStyle.subtitleScale = appSettings.subtitleScale
         PlaybackStyle.subtitlePosition = appSettings.subtitlePosition
@@ -231,6 +253,45 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
                 }
                 recoveryCodeToShow?.let { code ->
                     RecoveryCodeDialog(code = code, onDismiss = { recoveryCodeToShow = null })
+                }
+                if (!locked || !appLock.isEnabled()) {
+                    availableUpdate?.let { update ->
+                        UpdateDialog(
+                            update = update,
+                            state = updateDialogState,
+                            onDismiss = {
+                                availableUpdate = null
+                                updateDialogState = UpdateDialogState.Idle
+                            },
+                            onUpdate = {
+                                updateScope.launch {
+                                    updateDialogState = UpdateDialogState.Downloading(0f)
+                                    val apk = UpdateChecker.downloadApk(
+                                        context,
+                                        update
+                                    ) { done, total ->
+                                        val progress = if (total > 0) {
+                                            (done.toFloat() / total).coerceIn(0f, 1f)
+                                        } else {
+                                            0f
+                                        }
+                                        updateDialogState =
+                                            UpdateDialogState.Downloading(progress)
+                                    }
+                                    if (apk == null) {
+                                        updateDialogState = UpdateDialogState.Failed(
+                                            "Download failed. Check your connection and try again."
+                                        )
+                                    } else {
+                                        updateDialogState = UpdateDialogState.Ready
+                                        UpdateInstaller.install(context, apk)
+                                        availableUpdate = null
+                                        updateDialogState = UpdateDialogState.Idle
+                                    }
+                                }
+                            }
+                        )
+                    }
                 }
                 if (showRecoveryEntry) {
                     val credentialIntent = remember(showRecoveryEntry) {
