@@ -62,7 +62,7 @@ class FallbackPlayerController(
             usingFallback = true
             bind(MpvPlayerController(context, mediaUri, startPositionMs, localPath))
         } else {
-            bind(ExoPlayerController(context, mediaUri, startPositionMs))
+            bind(ExoPlayerController(context, mediaUri, startPositionMs, localPath))
         }
     }
 

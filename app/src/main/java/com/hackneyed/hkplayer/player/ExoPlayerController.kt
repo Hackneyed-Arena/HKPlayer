@@ -46,7 +46,9 @@ import kotlinx.coroutines.launch
 class ExoPlayerController(
     context: Context,
     mediaUri: Uri,
-    startPositionMs: Long = 0L
+    startPositionMs: Long = 0L,
+    /** Filesystem path resolved by the library; avoids MediaProvider. */
+    knownPath: String? = null
 ) : PlayerController {
 
     private val appContext = context.applicationContext
@@ -66,8 +68,13 @@ class ExoPlayerController(
                 .build(),
             true
         )
+        val directPath = knownPath?.takeIf {
+            it.isNotBlank() && java.io.File(it).canRead()
+        }
         if (mediaUri.scheme == "rtsp" || mediaUri.scheme == "rtsps") {
             setMediaSource(RtspMediaSource.Factory().createMediaSource(MediaItem.fromUri(mediaUri)))
+        } else if (directPath != null) {
+            setMediaItem(MediaItem.fromUri(Uri.fromFile(java.io.File(directPath))))
         } else {
             setMediaItem(MediaItem.fromUri(mediaUri))
         }
