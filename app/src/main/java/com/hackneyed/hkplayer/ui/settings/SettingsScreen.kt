@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.AlertDialog
@@ -71,7 +72,8 @@ fun SettingsScreen(
     appLock: AppLockStore,
     repository: MediaRepository,
     onBack: () -> Unit,
-    onOpenHistory: () -> Unit
+    onOpenHistory: () -> Unit,
+    onCheckForUpdates: () -> Unit = {}
 ) {
     val settings by settingsStore.settings.collectAsStateWithLifecycle()
     val hiddenFolders by libraryPrefs.hiddenFolders.collectAsStateWithLifecycle()
@@ -542,6 +544,33 @@ fun SettingsScreen(
 
             SectionLabel("Updates")
             SettingsCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onCheckForUpdates() }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    TonalIconCircle(icon = Icons.Rounded.Refresh, size = 36.dp, iconSize = 18.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Check for updates",
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Look for a new GitHub release now",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 SettingSwitchRow(
                     title = "Auto-check for updates",
                     description = "Check GitHub releases when the app opens",

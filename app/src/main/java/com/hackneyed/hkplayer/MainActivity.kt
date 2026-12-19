@@ -203,6 +203,22 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
         PlaybackStyle.dialogueNormalization = appSettings.dialogueNormalization
     }
 
+    fun checkForUpdatesNow() {
+        updateScope.launch {
+            val update = UpdateChecker.checkForUpdate(currentVersion)
+            if (update != null) {
+                updateDialogState = UpdateDialogState.Idle
+                availableUpdate = update
+            } else {
+                android.widget.Toast.makeText(
+                    context,
+                    "No update available",
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
     MediaPermissionGate {
         androidx.compose.runtime.CompositionLocalProvider(
             LocalThumbnailLoader provides imageLoader
@@ -217,7 +233,8 @@ fun HKPlayerApp(initialVideoUri: Uri? = null) {
                     libraryPrefs = libraryPrefs,
                     appLock = appLock,
                     shareStore = shareStore,
-                    initialVideoUri = initialVideoUri
+                    initialVideoUri = initialVideoUri,
+                    onCheckForUpdates = ::checkForUpdatesNow
                 )
                 if (locked && appLock.isEnabled()) {
                     LockScreen(
@@ -355,7 +372,8 @@ fun HKPlayerNavHost(
     libraryPrefs: LibraryPrefs,
     appLock: AppLockStore,
     shareStore: ShareStore,
-    initialVideoUri: Uri? = null
+    initialVideoUri: Uri? = null,
+    onCheckForUpdates: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
@@ -471,7 +489,8 @@ fun HKPlayerNavHost(
                 appLock = appLock,
                 repository = repository,
                 onBack = { navController.popBackStack() },
-                onOpenHistory = { navController.navigate("history") }
+                onOpenHistory = { navController.navigate("history") },
+                onCheckForUpdates = onCheckForUpdates
             )
         }
 
