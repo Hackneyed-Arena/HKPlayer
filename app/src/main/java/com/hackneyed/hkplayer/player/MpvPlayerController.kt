@@ -472,6 +472,10 @@ class MpvPlayerController(
     }
 
     override fun setDialogueNormalization(enabled: Boolean) {
+        // The bundled libmpv has a minimal FFmpeg without dynaudnorm; setting
+        // it would fail the whole audio filter chain. Re-enable with the
+        // rebuilt AAR.
+        if (!AUDIO_FILTERS_AVAILABLE) return
         if (!released) MPVLib.setPropertyString("af", if (enabled) "dynaudnorm" else "")
     }
 
@@ -588,6 +592,15 @@ class MpvPlayerController(
                 }
             }
         )
+    }
+
+    companion object {
+        /**
+         * Whether the bundled libmpv was built with the FFmpeg audio filters
+         * (dynaudnorm, alimiter, ...). The current AAR ships a minimal
+         * libavfilter; flip this when the rebuilt libmpv AAR is in place.
+         */
+        const val AUDIO_FILTERS_AVAILABLE = false
     }
 }
 
