@@ -153,6 +153,7 @@ fun VideoPlayerScreen(
     startMs: Long,
     initialVideoWidth: Int = 0,
     initialVideoHeight: Int = 0,
+    localPath: String = "",
     playbackStore: PlaybackStore,
     settingsStore: SettingsStore,
     historyStore: PlaybackHistoryStore,
@@ -176,10 +177,10 @@ fun VideoPlayerScreen(
         val created = withContext(NonCancellable) {
             if (preferredEngine == EnginePreference.MPV) {
                 withContext(MpvEngine.dispatcher) {
-                    FallbackPlayerController(context, videoUri, startMs, preferredEngine)
+                    FallbackPlayerController(context, videoUri, startMs, preferredEngine, localPath)
                 }
             } else {
-                FallbackPlayerController(context, videoUri, startMs, preferredEngine)
+                FallbackPlayerController(context, videoUri, startMs, preferredEngine, localPath)
             }
         }
         if (isActive) controllerOrNull = created else created.release()

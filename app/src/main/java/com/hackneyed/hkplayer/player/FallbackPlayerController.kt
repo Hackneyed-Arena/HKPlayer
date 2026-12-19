@@ -28,7 +28,9 @@ class FallbackPlayerController(
     private val context: Context,
     private val mediaUri: Uri,
     startPositionMs: Long = 0L,
-    preferredEngine: EnginePreference = EnginePreference.AUTO
+    preferredEngine: EnginePreference = EnginePreference.AUTO,
+    /** Filesystem path resolved by the library, so mpv can skip MediaProvider. */
+    private val localPath: String = ""
 ) : PlayerController {
 
     private val allowFallback = preferredEngine == EnginePreference.AUTO
@@ -53,7 +55,7 @@ class FallbackPlayerController(
     init {
         if (preferredEngine == EnginePreference.MPV) {
             usingFallback = true
-            bind(MpvPlayerController(context, mediaUri, startPositionMs))
+            bind(MpvPlayerController(context, mediaUri, startPositionMs, localPath))
         } else {
             bind(ExoPlayerController(context, mediaUri, startPositionMs))
         }
@@ -104,7 +106,7 @@ class FallbackPlayerController(
             // Non-cancellable so a cancelled scope cannot discard the newly
             // constructed mpv player and leak the singleton count.
             val mpv = withContext(NonCancellable + MpvEngine.dispatcher) {
-                MpvPlayerController(context, mediaUri, positionMs)
+                MpvPlayerController(context, mediaUri, positionMs, localPath)
             }
             if (released) {
                 MpvEngine.scope.launch { mpv.release() }

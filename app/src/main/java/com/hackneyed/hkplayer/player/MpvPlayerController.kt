@@ -76,7 +76,9 @@ internal object MpvEngine {
 class MpvPlayerController(
     context: Context,
     mediaUri: Uri,
-    startPositionMs: Long = 0L
+    startPositionMs: Long = 0L,
+    /** Path already resolved by the library; skips the MediaProvider query. */
+    private val knownPath: String? = null
 ) : PlayerController {
 
     private val appContext = context.applicationContext
@@ -157,8 +159,15 @@ class MpvPlayerController(
      * opens the path directly instead.
      */
     private fun localFilePath(uri: Uri): String? {
+        val started = android.os.SystemClock.elapsedRealtime()
+        val known = knownPath?.takeIf { it.isNotBlank() && java.io.File(it).canRead() }
+        if (known != null) return known
         if (uri.scheme == "file") return uri.path
-        if (uri.scheme != "content") return null
+        if (uri.scheme != "content" ||
+            uri.authority != android.provider.MediaStore.AUTHORITY
+        ) {
+            return null
+        }
         val path = runCatching {
             appContext.contentResolver.query(
                 uri,
@@ -168,6 +177,10 @@ class MpvPlayerController(
                 null
             )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
         }.getOrNull()
+        android.util.Log.i(
+            "MpvLoad",
+            "localFilePath query took ${android.os.SystemClock.elapsedRealtime() - started}ms"
+        )
         return path?.takeIf { it.isNotBlank() && java.io.File(it).canRead() }
     }
 

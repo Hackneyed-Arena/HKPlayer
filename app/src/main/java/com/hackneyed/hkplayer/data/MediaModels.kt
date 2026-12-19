@@ -16,7 +16,9 @@ data class VideoItem(
     val bucketId: Long,
     val bucketName: String,
     val relativePath: String,
-    val mimeType: String = ""
+    val mimeType: String = "",
+    /** Real filesystem path, when MediaStore knows it (fast player startup). */
+    val path: String = ""
 )
 
 /** A MediaStore bucket (folder) containing one or more videos. */

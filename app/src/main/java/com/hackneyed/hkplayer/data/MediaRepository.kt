@@ -102,16 +102,27 @@ class MediaRepository(context: Context) {
                     val bucketNameCol = cursor.getColumnIndex("bucket_display_name")
                     val pathCol = cursor.getColumnIndex("relative_path")
                     val mimeCol = cursor.getColumnIndex("mime_type")
+                    // MediaProvider rejects the deprecated DATA column in bulk
+                    // queries on some ROMs, so compose the path from the
+                    // volume root + relative path + file name instead.
+                    val volumeRoot = if (volume == MediaStore.VOLUME_EXTERNAL_PRIMARY) {
+                        android.os.Environment.getExternalStorageDirectory().absolutePath
+                    } else {
+                        "/storage/$volume"
+                    }
 
                     while (cursor.moveToNext()) {
                         val mediaId = cursor.getLong(idCol)
                         val rawBucketId = if (bucketIdCol >= 0) cursor.getLong(bucketIdCol) else 0L
                         val bucketName =
                             if (bucketNameCol >= 0) cursor.getString(bucketNameCol) ?: "" else ""
+                        val relativePath =
+                            if (pathCol >= 0) cursor.getString(pathCol) ?: "" else ""
+                        val displayName = cursor.getString(nameCol) ?: "Video $mediaId"
                         videos += VideoItem(
                             id = (volumeKey shl 40) xor mediaId,
                             uri = ContentUris.withAppendedId(collection, mediaId),
-                            displayName = cursor.getString(nameCol) ?: "Video $mediaId",
+                            displayName = displayName,
                             durationMs = if (durationCol >= 0) cursor.getLong(durationCol) else 0L,
                             sizeBytes = if (sizeCol >= 0) cursor.getLong(sizeCol) else 0L,
                             width = if (widthCol >= 0) cursor.getInt(widthCol) else 0,
@@ -119,8 +130,13 @@ class MediaRepository(context: Context) {
                             dateAdded = if (dateCol >= 0) cursor.getLong(dateCol) else 0L,
                             bucketId = (volumeKey shl 40) xor rawBucketId,
                             bucketName = bucketName,
-                            relativePath = if (pathCol >= 0) cursor.getString(pathCol) ?: "" else "",
-                            mimeType = if (mimeCol >= 0) cursor.getString(mimeCol) ?: "" else ""
+                            relativePath = relativePath,
+                            mimeType = if (mimeCol >= 0) cursor.getString(mimeCol) ?: "" else "",
+                            path = if (relativePath.isNotEmpty()) {
+                                volumeRoot + "/" + relativePath.trimEnd('/') + "/" + displayName
+                            } else {
+                                ""
+                            }
                         )
                     }
                 }

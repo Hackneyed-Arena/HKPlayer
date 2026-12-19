@@ -307,11 +307,19 @@ fun HKPlayerNavHost(
         }
     }
 
-    fun playerRoute(uri: Uri, title: String, startMs: Long, width: Int, height: Int): String =
+    fun playerRoute(
+        uri: Uri,
+        title: String,
+        startMs: Long,
+        width: Int,
+        height: Int,
+        path: String = ""
+    ): String =
         "player?uri=${Uri.encode(uri.toString())}" +
             "&title=${Uri.encode(title)}" +
             "&startMs=$startMs" +
-            "&w=$width&h=$height"
+            "&w=$width&h=$height" +
+            "&path=${Uri.encode(path)}"
 
     fun navigateToPlayer(route: String) {
         // Only one player screen may exist: a leftover entry in the back stack
@@ -325,9 +333,9 @@ fun HKPlayerNavHost(
         navController.navigate(route)
     }
 
-    fun openUri(uri: Uri, title: String, startMs: Long = 0L, width: Int = 0, height: Int = 0) {
+    fun openUri(uri: Uri, title: String, startMs: Long = 0L, width: Int = 0, height: Int = 0, path: String = "") {
         PlaybackQueue.clear()
-        navigateToPlayer(playerRoute(uri, title, startMs, width, height))
+        navigateToPlayer(playerRoute(uri, title, startMs, width, height, path))
     }
 
     // ACTION_VIEW deep link: play the shared video.
@@ -339,7 +347,8 @@ fun HKPlayerNavHost(
             title = match?.displayName ?: target.lastPathSegment ?: "Video",
             startMs = 0L,
             width = match?.width ?: 0,
-            height = match?.height ?: 0
+            height = match?.height ?: 0,
+            path = match?.path ?: ""
         )
     }
 
@@ -347,7 +356,9 @@ fun HKPlayerNavHost(
         PlaybackQueue.set(video, repository.videos.value ?: listOf(video))
         // Open right away: the player screen shows a spinner and waits for the
         // previous mpv instance there, where closing the screen cancels it.
-        navigateToPlayer(playerRoute(video.uri, video.displayName, startMs, video.width, video.height))
+        navigateToPlayer(
+            playerRoute(video.uri, video.displayName, startMs, video.width, video.height, video.path)
+        )
     }
 
     Box(
@@ -374,10 +385,17 @@ fun HKPlayerNavHost(
                     navController.navigate("folder/${folder.bucketId}?name=${Uri.encode(folder.name)}")
                 },
                 onResumeVideo = { entry ->
+                    // The library already knows the file path; avoid a slow
+                    // MediaProvider lookup in the player.
+                    val path = repository.videos.value
+                        ?.firstOrNull { it.uri.toString() == entry.uri }
+                        ?.path
+                        .orEmpty()
                     val route = "player?uri=${Uri.encode(entry.uri)}" +
                         "&title=${Uri.encode(entry.title)}" +
                         "&startMs=${entry.positionMs}" +
-                        "&w=${entry.width}&h=${entry.height}"
+                        "&w=${entry.width}&h=${entry.height}" +
+                        "&path=${Uri.encode(path)}"
                     navController.navigate(route)
                 },
                 onPlayVideo = { video, startMs -> openPlayer(video, startMs) },
@@ -485,7 +503,7 @@ fun HKPlayerNavHost(
         }
 
         composable(
-            route = "player?uri={uri}&title={title}&startMs={startMs}&w={w}&h={h}",
+            route = "player?uri={uri}&title={title}&startMs={startMs}&w={w}&h={h}&path={path}",
             arguments = listOf(
                 navArgument("uri") {
                     type = NavType.StringType
@@ -506,6 +524,10 @@ fun HKPlayerNavHost(
                 navArgument("h") {
                     type = NavType.IntType
                     defaultValue = 0
+                },
+                navArgument("path") {
+                    type = NavType.StringType
+                    defaultValue = ""
                 }
             ),
             // Player: plain fade into the black canvas; exits instantly so the
@@ -520,6 +542,7 @@ fun HKPlayerNavHost(
             val startMs = backStackEntry.arguments?.getLong("startMs") ?: 0L
             val initialWidth = backStackEntry.arguments?.getInt("w") ?: 0
             val initialHeight = backStackEntry.arguments?.getInt("h") ?: 0
+            val localPath = backStackEntry.arguments?.getString("path").orEmpty()
             if (uriString.isNotEmpty()) {
                 val nextVideo = PlaybackQueue.next()
                 VideoPlayerScreen(
@@ -528,6 +551,7 @@ fun HKPlayerNavHost(
                     startMs = startMs,
                     initialVideoWidth = initialWidth,
                     initialVideoHeight = initialHeight,
+                    localPath = localPath,
                     playbackStore = playbackStore,
                     settingsStore = settingsStore,
                     historyStore = historyStore,
@@ -540,7 +564,8 @@ fun HKPlayerNavHost(
                                 next.displayName,
                                 0L,
                                 next.width,
-                                next.height
+                                next.height,
+                                next.path
                             )
                             if (MpvEngine.activeInstances.value == 0) {
                                 navController.navigate(nextRoute) {
