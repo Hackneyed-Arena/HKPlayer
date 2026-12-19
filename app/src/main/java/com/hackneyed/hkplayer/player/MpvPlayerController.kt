@@ -151,6 +151,26 @@ class MpvPlayerController(
         MPVLib.command(arrayOf("loadfile", mediaTarget))
     }
 
+    /**
+     * Real filesystem path for a media URI when it is readable. Going through
+     * MediaProvider's openFileDescriptor can take seconds on huge files; mpv
+     * opens the path directly instead.
+     */
+    private fun localFilePath(uri: Uri): String? {
+        if (uri.scheme == "file") return uri.path
+        if (uri.scheme != "content") return null
+        val path = runCatching {
+            appContext.contentResolver.query(
+                uri,
+                arrayOf(android.provider.MediaStore.Video.Media.DATA),
+                null,
+                null,
+                null
+            )?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        }.getOrNull()
+        return path?.takeIf { it.isNotBlank() && java.io.File(it).canRead() }
+    }
+
     private fun updateSurfaceSize(holder: SurfaceHolder) {
         val frame = holder.surfaceFrame
         if (frame.width() > 0 && frame.height() > 0) {
@@ -243,17 +263,24 @@ class MpvPlayerController(
         MPVLib.observeProperty("track-list", MPVLib.MPV_FORMAT_NONE)
         // mpv cannot open content:// URIs through this JNI wrapper, so hand it
         // a duplicated file descriptor from the content resolver instead.
-        mediaTarget = runCatching {
-            appContext.contentResolver.openFileDescriptor(mediaUri, "r")
-        }.getOrNull()?.let { pfd ->
-            mediaFd = pfd
-            runCatching { ParcelFileDescriptor.dup(pfd.fileDescriptor) }
-                .getOrNull()
-                ?.let { duplicate ->
-                    mpvFd = duplicate
-                    "fd://${duplicate.fd}"
-                }
-        } ?: mediaUri.toString()
+        // Prefer the real file path: opening through MediaProvider can take
+        // several seconds for large files, while the path opens instantly.
+        val localPath = localFilePath(mediaUri)
+        mediaTarget = if (localPath != null) {
+            localPath
+        } else {
+            runCatching {
+                appContext.contentResolver.openFileDescriptor(mediaUri, "r")
+            }.getOrNull()?.let { pfd ->
+                mediaFd = pfd
+                runCatching { ParcelFileDescriptor.dup(pfd.fileDescriptor) }
+                    .getOrNull()
+                    ?.let { duplicate ->
+                        mpvFd = duplicate
+                        "fd://${duplicate.fd}"
+                    }
+            } ?: mediaUri.toString()
+        }
         // The file is loaded from VideoSurface() once an output surface
         // exists; initializing the GPU output without one aborts mpv.
 
