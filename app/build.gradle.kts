@@ -5,6 +5,9 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Also used for the APK file names: HKPlayer-<version>-<abi>.apk
+val appVersionName = "1.0"
+
 // Release signing comes from keystore.properties.
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties().apply {
@@ -24,7 +27,7 @@ android {
         minSdk = 32
         targetSdk = 37
         versionCode = 1
-        versionName = "1.0"
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -73,6 +76,22 @@ android {
             reset()
             include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
             isUniversalApk = false
+        }
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.outputs.forEach { output ->
+            val abi = output.filters
+                .firstOrNull {
+                    it.filterType ==
+                        com.android.build.api.variant.FilterConfiguration.FilterType.ABI
+                }
+                ?.identifier
+            output.outputFileName.set(
+                "HKPlayer-$appVersionName${abi?.let { "-$it" } ?: ""}.apk"
+            )
         }
     }
 }

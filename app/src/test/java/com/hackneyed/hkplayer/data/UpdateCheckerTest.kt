@@ -61,6 +61,26 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun apkAssetMatchesTheAppNamingConvention() {
+        // Names produced at build time: HKPlayer-<version>-<abi>.apk
+        val assets = listOf(
+            "HKPlayer-1.0-armeabi-v7a.apk",
+            "HKPlayer-1.0-arm64-v8a.apk",
+            "HKPlayer-1.0-x86.apk",
+            "HKPlayer-1.0-x86_64.apk"
+        )
+        assertEquals(
+            "HKPlayer-1.0-arm64-v8a.apk",
+            UpdateChecker.pickApkAsset(assets, listOf("arm64-v8a", "armeabi-v7a"))
+        )
+        assertEquals("HKPlayer-1.0-x86.apk", UpdateChecker.pickApkAsset(assets, listOf("x86")))
+        assertEquals(
+            "HKPlayer-1.0-x86_64.apk",
+            UpdateChecker.pickApkAsset(assets, listOf("x86_64", "x86"))
+        )
+    }
+
+    @Test
     fun changelogIsPlainText() {
         val body = """
             ## What's new

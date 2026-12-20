@@ -112,7 +112,7 @@ Install on a connected device (ABI splits are enabled, so pick the APK for the
 device):
 
 ```bash
-adb install -r app/build/outputs/apk/benchmark/app-arm64-v8a-benchmark.apk
+adb install -r app/build/outputs/apk/benchmark/HKPlayer-1.0-arm64-v8a.apk
 ```
 
 > Use the `benchmark` variant when judging UI performance: debug builds run
