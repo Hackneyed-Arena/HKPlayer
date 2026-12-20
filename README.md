@@ -183,6 +183,13 @@ that had to fall back are remembered, so they open directly in mpv next time.
 - `REQUEST_INSTALL_PACKAGES` for in-app updates
 - `USE_BIOMETRIC` for the optional app lock
 
+## Troubleshooting
+
+**Network playback or update checks fail but Wi-Fi/mobile data works:** check
+Developer options → *Restricted networking mode* and turn it off. It blocks all
+app networking, and apps cannot detect or change it themselves (Android 12+
+hides that setting from apps).
+
 ## License
 
 HK Player is licensed under the
