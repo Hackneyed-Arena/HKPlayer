@@ -71,7 +71,8 @@ class MediaRepository(context: Context) {
             "bucket_id",
             "bucket_display_name",
             "relative_path",
-            "mime_type"
+            "mime_type",
+            "orientation"
         )
         val sortOrder = "date_added DESC"
 
@@ -102,6 +103,7 @@ class MediaRepository(context: Context) {
                     val bucketNameCol = cursor.getColumnIndex("bucket_display_name")
                     val pathCol = cursor.getColumnIndex("relative_path")
                     val mimeCol = cursor.getColumnIndex("mime_type")
+                    val rotationCol = cursor.getColumnIndex("orientation")
                     // MediaProvider rejects the deprecated DATA column in bulk
                     // queries on some ROMs, so compose the path from the
                     // volume root + relative path + file name instead.
@@ -132,6 +134,7 @@ class MediaRepository(context: Context) {
                             bucketName = bucketName,
                             relativePath = relativePath,
                             mimeType = if (mimeCol >= 0) cursor.getString(mimeCol) ?: "" else "",
+                            rotation = if (rotationCol >= 0) cursor.getInt(rotationCol) else 0,
                             path = if (relativePath.isNotEmpty()) {
                                 volumeRoot + "/" + relativePath.trimEnd('/') + "/" + displayName
                             } else {

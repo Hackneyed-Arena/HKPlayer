@@ -424,8 +424,8 @@ fun HKPlayerNavHost(
             uri = target,
             title = match?.displayName ?: target.lastPathSegment ?: "Video",
             startMs = 0L,
-            width = match?.width ?: 0,
-            height = match?.height ?: 0,
+            width = match?.displayWidth ?: 0,
+            height = match?.displayHeight ?: 0,
             path = match?.path ?: ""
         )
     }
@@ -435,7 +435,14 @@ fun HKPlayerNavHost(
         // Open right away: the player screen shows a spinner and waits for the
         // previous mpv instance there, where closing the screen cancels it.
         navigateToPlayer(
-            playerRoute(video.uri, video.displayName, startMs, video.width, video.height, video.path)
+            playerRoute(
+                video.uri,
+                video.displayName,
+                startMs,
+                video.displayWidth,
+                video.displayHeight,
+                video.path
+            )
         )
     }
 
@@ -643,8 +650,8 @@ fun HKPlayerNavHost(
                                 next.uri,
                                 next.displayName,
                                 0L,
-                                next.width,
-                                next.height,
+                                next.displayWidth,
+                                next.displayHeight,
                                 next.path
                             )
                             if (MpvEngine.activeInstances.value == 0) {

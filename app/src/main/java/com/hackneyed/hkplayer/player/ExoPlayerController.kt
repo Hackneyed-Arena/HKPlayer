@@ -145,6 +145,7 @@ class ExoPlayerController(
         var videoCodec: String? = null
         var videoWidth = 0
         var videoHeight = 0
+        var videoRotation = 0
         var dynamicRange: String? = null
         var audioCodec: String? = null
         var audioSampleRate = 0
@@ -164,6 +165,9 @@ class ExoPlayerController(
                         ?: format?.let(::hdrTypeName)
                     videoWidth = videoWidth.coerceAtLeast(format?.width ?: 0)
                     videoHeight = videoHeight.coerceAtLeast(format?.height ?: 0)
+                    if (format != null && format.rotationDegrees != 0) {
+                        videoRotation = format.rotationDegrees
+                    }
                 }
 
                 C.TRACK_TYPE_AUDIO -> {
@@ -199,10 +203,16 @@ class ExoPlayerController(
         }
 
         val duration = player.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0L
-        // The rendered video size is rotation-aware, prefer it when available.
+        // player.videoSize is already display-oriented. Before it is known,
+        // fall back to the track format, which is coded size + rotation
+        // (portrait camera videos are stored landscape).
         val renderedSize = player.videoSize
-        val effectiveWidth = renderedSize.width.takeIf { it > 0 } ?: videoWidth
-        val effectiveHeight = renderedSize.height.takeIf { it > 0 } ?: videoHeight
+        val hasRenderedSize = renderedSize.width > 0 && renderedSize.height > 0
+        val rotated = videoRotation == 90 || videoRotation == 270
+        val rawWidth = if (hasRenderedSize) renderedSize.width else videoWidth
+        val rawHeight = if (hasRenderedSize) renderedSize.height else videoHeight
+        val effectiveWidth = if (!hasRenderedSize && rotated) rawHeight else rawWidth
+        val effectiveHeight = if (!hasRenderedSize && rotated) rawWidth else rawHeight
         _state.update {
             it.copy(
                 isPlaying = player.playWhenReady && player.playbackState != Player.STATE_ENDED,

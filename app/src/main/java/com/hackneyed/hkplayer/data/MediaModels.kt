@@ -18,8 +18,18 @@ data class VideoItem(
     val relativePath: String,
     val mimeType: String = "",
     /** Real filesystem path, when MediaStore knows it (fast player startup). */
-    val path: String = ""
-)
+    val path: String = "",
+    /** Container rotation flag for camera videos (0/90/180/270). */
+    val rotation: Int = 0
+) {
+    /** Width as displayed: portrait camera videos are stored landscape. */
+    val displayWidth: Int
+        get() = if (rotation == 90 || rotation == 270) height else width
+
+    /** Height as displayed: portrait camera videos are stored landscape. */
+    val displayHeight: Int
+        get() = if (rotation == 90 || rotation == 270) width else height
+}
 
 /** A MediaStore bucket (folder) containing one or more videos. */
 data class FolderItem(

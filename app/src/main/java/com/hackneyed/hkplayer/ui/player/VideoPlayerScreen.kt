@@ -1689,7 +1689,7 @@ private fun TrackRow(label: String, selected: Boolean, onClick: () -> Unit) {
 private fun decoderSubtitle(state: PlayerState): String {
     val video = listOfNotNull(
         state.videoCodec,
-        state.videoHeight.takeIf { it > 0 }?.let { "${it}p" },
+        minOf(state.videoWidth, state.videoHeight).takeIf { it > 0 }?.let { "${it}p" },
         state.dynamicRange?.takeIf { it != "SDR" }
     ).joinToString(" ")
     if (video.isBlank() && state.audioCodec == null) return "Media3 • ExoPlayer"
