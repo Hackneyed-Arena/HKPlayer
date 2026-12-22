@@ -83,14 +83,23 @@ fi
 ./patch.sh
 
 # ---- 4. Build -------------------------------------------------------------
-for arch in "${arches[@]}"; do
-    echo "==> Building libmpv for $arch"
+if [[ ${#arches[@]} -eq 4 ]]; then
+    # Let libmpv-android build all ABIs first, then assemble once
     if [[ $clean -eq 1 ]]; then
-        ./build.sh --clean --arch "$arch"
+        ./build.sh --clean
     else
-        ./build.sh --arch "$arch"
+        ./build.sh
     fi
-done
+else
+    for arch in "${arches[@]}"; do
+        echo "==> Building libmpv for $arch"
+        if [[ $clean -eq 1 ]]; then
+            ./build.sh --clean --arch "$arch"
+        else
+            ./build.sh --arch "$arch"
+        fi
+    done
+fi
 
 # ---- 5. Verify and install ------------------------------------------------
 aar=$(ls -t "$SRC"/libmpv/build/outputs/aar/*.aar 2>/dev/null | head -1 || true)
