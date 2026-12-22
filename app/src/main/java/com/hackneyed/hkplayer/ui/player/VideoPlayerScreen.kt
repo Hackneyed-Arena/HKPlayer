@@ -76,6 +76,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,6 +84,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -1367,8 +1369,11 @@ private fun BottomControls(
                         .padding(horizontal = 4.dp, vertical = 2.dp)
                 )
             }
+            val sliderState = remember { SliderState() }
+            // Follow playback unless the user is dragging.
+            SideEffect { if (!dragging) sliderState.value = sliderValue }
             Slider(
-                value = sliderValue,
+                state = sliderState,
                 onValueChange = {
                     // Keep the HUD alive while scrubbing; it may otherwise
                     // auto-hide mid-drag and cancel the gesture.
@@ -1402,7 +1407,7 @@ private fun BottomControls(
                             )
                     )
                 },
-                track = { sliderState ->
+                track = { trackState ->
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1419,7 +1424,7 @@ private fun BottomControls(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterStart)
-                                .fillMaxWidth(sliderState.value.coerceIn(0f, 1f))
+                                .fillMaxWidth(trackState.value.coerceIn(0f, 1f))
                                 .height(4.dp)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary)
