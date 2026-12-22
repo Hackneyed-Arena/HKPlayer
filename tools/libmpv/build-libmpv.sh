@@ -111,9 +111,11 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 # Native libraries live under jni/<abi>/ inside an AAR.
 unzip -oq "$aar" 'jni/*/libavfilter.so' -d "$tmp"
+# Capture strings output first to avoid SIGPIPE under `set -o pipefail`
+all_strings=$(strings "$tmp"/jni/*/libavfilter.so)
 missing=()
 for f in alimiter dynaudnorm acompressor loudnorm; do
-    if ! strings "$tmp"/jni/*/libavfilter.so | grep -qx "$f"; then
+    if ! grep -qx "$f" <<< "$all_strings"; then
         missing+=("$f")
     fi
 done
