@@ -37,7 +37,10 @@ val keystoreProps = Properties().apply {
 android {
     namespace = "com.hackneyed.hkplayer"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            // Compose 1.13+ (BOM 2026.12) requires API 37.1.
+            minorApiLevel = 1
+        }
     }
 
     defaultConfig {
