@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.hackneyed.hkplayer.BuildConfig
 import com.hackneyed.hkplayer.R
 
 /** Rounded About box: app logo, project signature and legal links. */
@@ -66,6 +67,12 @@ fun AboutDialog(onDismiss: () -> Unit) {
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(top = 16.dp)
+                )
+                Text(
+                    text = "Version ${BuildConfig.VERSION_NAME}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
                 )
                 Text(
                     text = "Licensed under GPL-3.0-or-later",

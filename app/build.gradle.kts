@@ -89,6 +89,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     // One APK per ABI instead of one fat APK with every native library.
     splits {
