@@ -21,6 +21,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
@@ -87,6 +88,8 @@ class ExoPlayerController(
     override val state = _state.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var videoDecoderName: String? = null
+    private var audioDecoderName: String? = null
 
     /**
      * ExoPlayer's volume is capped at 1.0, so extra gain goes through a
@@ -116,8 +119,31 @@ class ExoPlayerController(
         }
     }
 
+    private val analyticsListener = object : AnalyticsListener {
+        override fun onVideoDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long
+        ) {
+            videoDecoderName = decoderName
+            refresh()
+        }
+
+        override fun onAudioDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long
+        ) {
+            audioDecoderName = decoderName
+            refresh()
+        }
+    }
+
     init {
         player.addListener(listener)
+        player.addAnalyticsListener(analyticsListener)
         attachLoudnessEnhancer(player.audioSessionId)
         scope.launch {
             while (isActive) {
@@ -245,6 +271,7 @@ class ExoPlayerController(
                 audioSampleRate = audioSampleRate,
                 audioChannels = audioChannels,
                 audioBitrate = audioBitrate,
+                decoder = videoDecoderName ?: audioDecoderName,
                 isEnded = player.playbackState == Player.STATE_ENDED,
                 dynamicRange = dynamicRange
             )
@@ -387,6 +414,7 @@ class ExoPlayerController(
     override fun release() {
         scope.cancel()
         player.removeListener(listener)
+        player.removeAnalyticsListener(analyticsListener)
         runCatching { loudnessEnhancer?.release() }
         loudnessEnhancer = null
         enhancerSessionId = C.AUDIO_SESSION_ID_UNSET
