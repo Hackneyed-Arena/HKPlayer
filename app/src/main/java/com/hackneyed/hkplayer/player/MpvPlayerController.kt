@@ -381,6 +381,19 @@ class MpvPlayerController(
         val displayHeight = if (rotated) codedWidth else codedHeight
         val audioCodec = MPVLib.getPropertyString("audio-codec-name")
         val sampleRate = MPVLib.getPropertyInt("audio-params/samplerate") ?: 0
+        val audioChannels = MPVLib.getPropertyInt("audio-params/channel-count") ?: 0
+        val videoFps = MPVLib.getPropertyDouble("container-fps")?.toFloat()?.takeIf { it > 0f }
+            ?: MPVLib.getPropertyDouble("estimated-vf-fps")?.toFloat()?.takeIf { it > 0f }
+            ?: 0f
+        val videoBitrate = MPVLib.getPropertyInt("video-bitrate") ?: 0
+        val audioBitrate = MPVLib.getPropertyInt("audio-bitrate") ?: 0
+        val hwdec = MPVLib.getPropertyString("hwdec-current")?.takeIf { it.isNotBlank() }
+        val decoder = when {
+            hwdec == null -> null
+            hwdec == "no" -> "Software"
+            hwdec.startsWith("mediacodec") -> "Hardware (MediaCodec)"
+            else -> "Hardware ($hwdec)"
+        }
         val gamma = MPVLib.getPropertyString("video-params/gamma")?.lowercase()
         val dynamicRange = when {
             gamma == null -> null
@@ -393,8 +406,13 @@ class MpvPlayerController(
                 videoCodec = videoCodec?.substringBefore(' '),
                 videoWidth = displayWidth,
                 videoHeight = displayHeight,
+                videoFps = videoFps,
+                videoBitrate = videoBitrate,
                 audioCodec = audioCodec?.uppercase(),
                 audioSampleRate = sampleRate,
+                audioChannels = audioChannels,
+                audioBitrate = audioBitrate,
+                decoder = decoder ?: it.decoder,
                 dynamicRange = dynamicRange
             )
         }

@@ -239,6 +239,7 @@ fun VideoPlayerScreen(
     var showTrackDialog by remember { mutableStateOf(false) }
     var showTelemetry by remember { mutableStateOf(false) }
     var showSyncSheet by remember { mutableStateOf(false) }
+    var showInfoSheet by remember { mutableStateOf(false) }
     var subtitleDelayMs by remember { mutableLongStateOf(appSettings.subtitleDelayMs) }
     var audioDelayMs by remember { mutableLongStateOf(appSettings.audioDelayMs) }
     var overflowOpen by remember { mutableStateOf(false) }
@@ -994,6 +995,13 @@ fun VideoPlayerScreen(
                             }
                         )
                         DropdownMenuItem(
+                            text = { Text("Video info") },
+                            onClick = {
+                                overflowOpen = false
+                                showInfoSheet = true
+                            }
+                        )
+                        DropdownMenuItem(
                             text = { Text("Subtitle file…") },
                             onClick = {
                                 overflowOpen = false
@@ -1224,6 +1232,15 @@ fun VideoPlayerScreen(
                         settingsStore.update { it.copy(subtitleDelayMs = 0L, audioDelayMs = 0L) }
                     }
                 )
+            }
+        }
+
+        if (showInfoSheet) {
+            androidx.compose.material3.ModalBottomSheet(
+                onDismissRequest = { showInfoSheet = false },
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                VideoInfoSheet(title = title, uri = videoUri, state = state)
             }
         }
     }
@@ -1950,6 +1967,76 @@ private fun playerGestureModifier(
 // ---------------------------------------------------------------------------
 
 @Composable
+private fun VideoInfoSheet(title: String, uri: Uri, state: PlayerState) {
+    val resolution = if (state.videoWidth > 0 && state.videoHeight > 0) {
+        "${state.videoWidth}×${state.videoHeight}"
+    } else null
+    val fps = state.videoFps.takeIf { it > 0f }?.let {
+        val rounded = if (it % 1f == 0f) it.toInt().toString() else String.format("%.3f", it).trimEnd('0').trimEnd('.')
+        "$rounded fps"
+    }
+    val videoBitrate = formatBitrate(state.videoBitrate)
+    val audioBitrate = formatBitrate(state.audioBitrate)
+    val channels = when (state.audioChannels) {
+        1 -> "Mono"
+        2 -> "Stereo"
+        6 -> "5.1"
+        8 -> "7.1"
+        else -> state.audioChannels.takeIf { it > 0 }?.let { "$it ch" }
+    }
+    val audioDetails = listOfNotNull(
+        state.audioCodec,
+        state.audioSampleRate.takeIf { it > 0 }?.let { "${"%.1f".format(it / 1000f).trimEnd('0').trimEnd('.')} kHz" },
+        channels,
+        audioBitrate
+    ).joinToString(" • ").ifBlank { null }
+    val videoDetails = listOfNotNull(
+        state.videoCodec,
+        resolution,
+        fps,
+        videoBitrate,
+        state.dynamicRange
+    ).joinToString(" • ").ifBlank { null }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Video info",
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        TelemetryRow("Title", title)
+        TelemetryRow("Source", uri.toString())
+        TelemetryRow("Engine", state.engineName.ifBlank { "Unknown" })
+        TelemetryRow("Decoder", state.decoder ?: if (state.engineName == "ExoPlayer") "System default" else "Unknown")
+        TelemetryRow("Video", videoDetails ?: "Unknown")
+        TelemetryRow("Audio", audioDetails ?: "Unknown")
+        TelemetryRow(
+            "Duration",
+            "${formatDuration(state.positionMs)} / ${formatDuration(state.durationMs)}"
+        )
+        TelemetryRow("Speed", "${state.speed}x")
+    }
+}
+
+private fun formatBitrate(bitsPerSecond: Int): String? {
+    if (bitsPerSecond <= 0) return null
+    val kbps = bitsPerSecond / 1000f
+    return if (kbps >= 1000f) {
+        "${"%.1f".format(kbps / 1000f).trimEnd('0').trimEnd('.')} Mbps"
+    } else {
+        "${kbps.toInt()} kbps"
+    }
+}
+
+@Composable
 private fun StreamTelemetrySheet(uri: Uri, state: PlayerState, title: String) {
     val context = LocalContext.current
     val network = remember(uri) {
@@ -1969,6 +2056,7 @@ private fun StreamTelemetrySheet(uri: Uri, state: PlayerState, title: String) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
             .padding(bottom = 32.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)

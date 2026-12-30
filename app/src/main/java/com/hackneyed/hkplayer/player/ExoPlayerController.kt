@@ -146,9 +146,13 @@ class ExoPlayerController(
         var videoWidth = 0
         var videoHeight = 0
         var videoRotation = 0
+        var videoFps = 0f
+        var videoBitrate = 0
         var dynamicRange: String? = null
         var audioCodec: String? = null
         var audioSampleRate = 0
+        var audioChannels = 0
+        var audioBitrate = 0
 
         groups.forEachIndexed { groupIndex, group ->
             val format = (0 until group.length)
@@ -159,12 +163,15 @@ class ExoPlayerController(
                     val selectedFormat = (0 until group.length)
                         .firstOrNull { group.isTrackSelected(it) }
                         ?.let(group::getTrackFormat)
-                    videoCodec = videoCodec ?: format?.sampleMimeType?.let(::videoCodecName)
+                    val infoFormat = selectedFormat ?: format
+                    videoCodec = videoCodec ?: infoFormat?.sampleMimeType?.let(::videoCodecName)
                     dynamicRange = dynamicRange
                         ?: selectedFormat?.let(::hdrTypeName)
                         ?: format?.let(::hdrTypeName)
-                    videoWidth = videoWidth.coerceAtLeast(format?.width ?: 0)
-                    videoHeight = videoHeight.coerceAtLeast(format?.height ?: 0)
+                    videoWidth = videoWidth.coerceAtLeast(infoFormat?.width ?: 0)
+                    videoHeight = videoHeight.coerceAtLeast(infoFormat?.height ?: 0)
+                    if (infoFormat != null && infoFormat.frameRate > 0f) videoFps = infoFormat.frameRate
+                    if (infoFormat != null && infoFormat.bitrate > 0) videoBitrate = infoFormat.bitrate
                     if (format != null && format.rotationDegrees != 0) {
                         videoRotation = format.rotationDegrees
                     }
@@ -181,11 +188,15 @@ class ExoPlayerController(
                         if (group.isTrackSelected(trackIndex)) {
                             audioCodec = trackFormat.sampleMimeType?.let(::audioCodecName)
                             audioSampleRate = trackFormat.sampleRate
+                            audioChannels = trackFormat.channelCount
+                            audioBitrate = trackFormat.bitrate
                         }
                     }
                     if (audioCodec == null && format != null) {
                         audioCodec = format.sampleMimeType?.let(::audioCodecName)
                         audioSampleRate = format.sampleRate
+                        audioChannels = format.channelCount
+                        audioBitrate = format.bitrate
                     }
                 }
 
@@ -228,8 +239,12 @@ class ExoPlayerController(
                 engineName = "ExoPlayer",
                 videoWidth = effectiveWidth,
                 videoHeight = effectiveHeight,
+                videoFps = videoFps,
+                videoBitrate = videoBitrate,
                 audioCodec = audioCodec,
                 audioSampleRate = audioSampleRate,
+                audioChannels = audioChannels,
+                audioBitrate = audioBitrate,
                 isEnded = player.playbackState == Player.STATE_ENDED,
                 dynamicRange = dynamicRange
             )
