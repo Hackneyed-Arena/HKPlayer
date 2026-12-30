@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ScreenRotation
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -110,7 +111,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1240,7 +1243,12 @@ fun VideoPlayerScreen(
                 onDismissRequest = { showInfoSheet = false },
                 containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {
-                VideoInfoSheet(title = title, uri = videoUri, state = state)
+                VideoInfoSheet(
+                    title = title,
+                    uri = videoUri,
+                    localPath = localPath,
+                    state = state
+                )
             }
         }
     }
@@ -1967,7 +1975,11 @@ private fun playerGestureModifier(
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun VideoInfoSheet(title: String, uri: Uri, state: PlayerState) {
+private fun VideoInfoSheet(title: String, uri: Uri, localPath: String, state: PlayerState) {
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val sourcePath = localPath.takeIf { it.isNotBlank() } ?: uri.path?.takeIf { uri.scheme == "file" }
+    val sourceValue = sourcePath ?: uri.toString()
     val resolution = if (state.videoWidth > 0 && state.videoHeight > 0) {
         "${state.videoWidth}×${state.videoHeight}"
     } else null
@@ -2013,7 +2025,32 @@ private fun VideoInfoSheet(title: String, uri: Uri, state: PlayerState) {
             color = MaterialTheme.colorScheme.onSurface
         )
         TelemetryRow("Title", title)
-        TelemetryRow("Source", uri.toString())
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            Text(
+                text = if (sourcePath != null) "Path" else "Source",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.width(72.dp)
+            )
+            Text(
+                text = sourceValue,
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            Icon(
+                imageVector = Icons.Rounded.ContentCopy,
+                contentDescription = "Copy path",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .size(16.dp)
+                    .clickable {
+                        clipboard.setText(AnnotatedString(sourceValue))
+                        android.widget.Toast.makeText(context, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+            )
+        }
         TelemetryRow("Engine", state.engineName.ifBlank { "Unknown" })
         TelemetryRow("Decoder", state.decoder ?: if (state.engineName == "ExoPlayer") "System default" else "Unknown")
         TelemetryRow("Video", videoDetails ?: "Unknown")
